@@ -1,0 +1,10 @@
+[package]
+name = "vpn-gui"
+version = "0.1.0"
+edition = "2024"
+description = "Desktop GUI for switching NetworkManager WireGuard profiles"
+license = "MIT"
+repository = "https://github.com/workbydivyanshu/vpn-gui"
+
+[dependencies]
+eframe = "0.38.1"

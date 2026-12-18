@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=VPN
+GenericName=WireGuard Switchboard
+Comment=Connect and switch WireGuard tunnels via NetworkManager
+Exec=vpn-gui
+Icon=vpn-gui
+Terminal=false
+Categories=Network;Utility;
+Keywords=vpn;wireguard;networkmanager;
