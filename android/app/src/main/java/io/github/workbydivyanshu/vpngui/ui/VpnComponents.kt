@@ -35,153 +35,113 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.workbydivyanshu.vpngui.R
-import io.github.workbydivyanshu.vpngui.domain.ConnectionPhase
-import io.github.workbydivyanshu.vpngui.domain.ProfileNaming
-import io.github.workbydivyanshu.vpngui.domain.TunnelReadout
+import io.github.workbydivyanshu.vpngui.domain.DnsPresets
+import io.github.workbydivyanshu.vpngui.domain.SystemVpnState
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnColors
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnSpacing
 
 @Composable
-internal fun StatusHeader(state: VpnUiState) {
-    val (dotColor, title, subtitle) = when (val phase = state.phase) {
-        is ConnectionPhase.Connected -> Triple(
-            VpnColors.Accent,
-            "Connected",
-            state.activeProfile?.label ?: "Tunnel active",
-        )
-        is ConnectionPhase.Connecting -> {
-            val target = state.profiles.firstOrNull { it.storageId == phase.storageId }
-            Triple(
-                VpnColors.Accent.copy(alpha = 0.7f),
-                "Connecting…",
-                target?.label ?: "Starting tunnel",
-            )
-        }
-        is ConnectionPhase.Disconnecting -> Triple(
-            VpnColors.Dim,
-            "Disconnecting…",
-            "Closing active tunnel",
-        )
-        ConnectionPhase.Idle -> Triple(
-            VpnColors.Faint,
-            "Not connected",
-            if (state.profiles.isEmpty()) {
-                "All tunnels down — import a WireGuard config below"
-            } else {
-                "All tunnels down — pick a profile below"
-            },
-        )
+internal fun QuickControlRow(
+    globalDns: String?,
+    systemVpn: SystemVpnState,
+    excludedCount: Int,
+    accent: Color,
+    onDnsClick: () -> Unit,
+    onKillSwitchClick: () -> Unit,
+    onSplitTunnelClick: () -> Unit,
+) {
+    val dnsValue = if (globalDns.isNullOrBlank()) "Default" else DnsPresets.displayName(globalDns)
+    val dnsHighlighted = !globalDns.isNullOrBlank()
+    val killValue = when {
+        systemVpn.known && systemVpn.lockdown -> "Locked"
+        systemVpn.known && systemVpn.alwaysOn -> "Always-on"
+        systemVpn.known -> "Off"
+        else -> "Setup"
     }
+    val killHighlighted = systemVpn.known && (systemVpn.lockdown || systemVpn.alwaysOn)
+    val splitValue = if (excludedCount == 0) "All apps" else "$excludedCount excl."
+    val splitHighlighted = excludedCount > 0
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "WireGuard · Local tunnel",
-            style = MaterialTheme.typography.labelSmall,
-            color = VpnColors.Faint,
-        )
-        Spacer(Modifier.height(VpnSpacing.Sm))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(VpnSpacing.Md),
-        ) {
-            StatusDot(color = dotColor, sizeDp = 10f)
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineLarge,
-                color = VpnColors.Text,
-            )
-        }
-        Spacer(Modifier.height(VpnSpacing.Xs))
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = VpnColors.Dim,
-        )
-    }
-}
-
-@Composable
-internal fun ReadoutStrip(readout: TunnelReadout) {
-    Surface(
-        color = VpnColors.Panel,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, VpnColors.Hairline),
+    Row(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(VpnSpacing.Sm),
     ) {
-        Column(modifier = Modifier.padding(VpnSpacing.Lg)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(VpnSpacing.Md),
-            ) {
-                MetricCell("Tunnel", readout.tunnelIp.ifEmpty { "—" }, Modifier.weight(1f))
-                MetricCell("DNS", readout.dns.ifEmpty { "—" }, Modifier.weight(1f))
-                Column(modifier = Modifier.weight(1.1f)) {
-                    Text("Public", style = MaterialTheme.typography.labelSmall, color = VpnColors.Faint)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = readout.publicEndpoint?.ip ?: "—",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VpnColors.Text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    readout.publicEndpoint?.country?.takeIf { it.isNotBlank() }?.let { country ->
-                        Text(
-                            text = country,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VpnColors.Dim,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(VpnSpacing.Md))
-            HorizontalDivider(color = VpnColors.Hairline, thickness = 1.dp)
-            Spacer(Modifier.height(VpnSpacing.Sm))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "RX ${ProfileNaming.formatBytes(readout.rxBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VpnColors.Dim,
-                )
-                Text(
-                    text = "TX ${ProfileNaming.formatBytes(readout.txBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VpnColors.Dim,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MetricCell(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = VpnColors.Faint)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelMedium,
-            color = VpnColors.Text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        QuickTile(
+            label = "DNS",
+            value = dnsValue,
+            highlighted = dnsHighlighted,
+            accent = accent,
+            onClick = onDnsClick,
+            modifier = Modifier.weight(1f),
+        )
+        QuickTile(
+            label = "Kill switch",
+            value = killValue,
+            highlighted = killHighlighted,
+            accent = accent,
+            onClick = onKillSwitchClick,
+            modifier = Modifier.weight(1f),
+        )
+        QuickTile(
+            label = "Split tunnel",
+            value = splitValue,
+            highlighted = splitHighlighted,
+            accent = accent,
+            onClick = onSplitTunnelClick,
+            modifier = Modifier.weight(1f),
         )
     }
 }
 
 @Composable
-internal fun EmptyProfilesCard(onImportClick: () -> Unit) {
+private fun QuickTile(
+    label: String,
+    value: String,
+    highlighted: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = Color(0xCC161A18),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (highlighted) accent.copy(alpha = 0.45f) else VpnColors.Hairline,
+        ),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = VpnSpacing.Md, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = VpnColors.Faint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (highlighted) accent else VpnColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun EmptyProfilesCard(accent: Color, onImportClick: () -> Unit) {
     Surface(
         color = VpnColors.Card,
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, VpnColors.Hairline),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = VpnSpacing.Sm),
+            .padding(top = VpnSpacing.Xs),
     ) {
         Column(
             modifier = Modifier.padding(VpnSpacing.Xl),
@@ -192,13 +152,13 @@ internal fun EmptyProfilesCard(onImportClick: () -> Unit) {
                 val radius = (size.minDimension - strokeWidth) / 2f
                 val center = Offset(size.width / 2f, size.height / 2f)
                 drawCircle(
-                    color = VpnColors.Accent,
+                    color = accent,
                     radius = radius,
                     center = center,
                     style = Stroke(width = strokeWidth),
                 )
                 drawCircle(
-                    color = VpnColors.Accent,
+                    color = accent,
                     radius = size.minDimension * 0.14f,
                     center = center,
                 )
@@ -233,44 +193,6 @@ internal fun EmptyProfilesCard(onImportClick: () -> Unit) {
                 Spacer(Modifier.width(VpnSpacing.Sm))
                 Text("Import .conf", style = MaterialTheme.typography.labelLarge)
             }
-        }
-    }
-}
-
-@Composable
-internal fun DnsSettingRow(
-    globalDns: String?,
-    onClick: () -> Unit,
-) {
-    val label = io.github.workbydivyanshu.vpngui.domain.DnsPresets.displayName(globalDns)
-    val valueText = if (globalDns.isNullOrBlank()) label else "$label · $globalDns"
-    Surface(
-        color = VpnColors.Panel,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, VpnColors.Hairline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = VpnSpacing.Lg, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "DNS",
-                style = MaterialTheme.typography.labelSmall,
-                color = VpnColors.Faint,
-            )
-            Spacer(Modifier.width(VpnSpacing.Md))
-            Text(
-                text = "$valueText  ›",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (globalDns.isNullOrBlank()) VpnColors.Dim else VpnColors.Accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
         }
     }
 }
@@ -348,7 +270,7 @@ internal fun BottomActionBar(
     onImportClick: () -> Unit,
     onRefreshClick: () -> Unit,
 ) {
-    Column(modifier = Modifier.background(VpnColors.Panel)) {
+    Column(modifier = Modifier.background(Color(0xFF121614))) {
         HorizontalDivider(color = VpnColors.Hairline, thickness = 1.dp)
         Row(
             modifier = Modifier

@@ -1,6 +1,7 @@
 package io.github.workbydivyanshu.vpngui.data
 
 import android.content.Context
+import io.github.workbydivyanshu.vpngui.domain.AppSettings
 import io.github.workbydivyanshu.vpngui.domain.DnsPresets
 import io.github.workbydivyanshu.vpngui.domain.ProfileNaming
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
@@ -20,15 +21,11 @@ class ProfileStore(
     private val indexFile = File(dir, "index.json")
     private val settingsFile = File(dir, "settings.json")
 
-    suspend fun getGlobalDns(): String? = withContext(Dispatchers.IO) {
-        if (!settingsFile.exists()) return@withContext null
-        runCatching {
-            val o = JSONObject(settingsFile.readText(StandardCharsets.UTF_8))
-            if (o.isNull("globalDns")) null else o.optString("globalDns").takeIf { it.isNotBlank() }
-        }.getOrNull()
+    suspend fun getSettings(): AppSettings = withContext(Dispatchers.IO) {
+        readSettings()
     }
 
-    suspend fun setGlobalDns(servers: String?): Result<String?> = withContext(Dispatchers.IO) {
+    suspend fun setGlobalDns(servers: String?): Result<AppSettings> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = servers?.let(DnsPresets::normalizeDnsList)?.takeIf { it.isNotEmpty() }
             if (normalized != null) {
@@ -36,10 +33,56 @@ class ProfileStore(
                     "Enter valid comma-separated IPv4 or IPv6 DNS addresses"
                 }
             }
-            val obj = JSONObject().put("globalDns", normalized ?: JSONObject.NULL)
-            writeAtomic(settingsFile, obj.toString().toByteArray(StandardCharsets.UTF_8))
-            normalized
+            val next = readSettings().copy(globalDns = normalized)
+            writeSettings(next)
+            next
         }
+    }
+
+    suspend fun setExcludedPackages(packages: Set<String>): Result<AppSettings> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                val next = readSettings().copy(excludedPackages = cleaned)
+                writeSettings(next)
+                next
+            }
+        }
+
+    suspend fun setLastActiveStorageId(storageId: String?): AppSettings = withContext(Dispatchers.IO) {
+        val next = readSettings().copy(lastActiveStorageId = storageId)
+        writeSettings(next)
+        next
+    }
+
+    private fun readSettings(): AppSettings {
+        if (!settingsFile.exists()) return AppSettings()
+        return runCatching {
+            val o = JSONObject(settingsFile.readText(StandardCharsets.UTF_8))
+            val dns = if (o.isNull("globalDns")) null else o.optString("globalDns").takeIf { it.isNotBlank() }
+            val last = if (o.isNull("lastActiveStorageId")) null else o.optString("lastActiveStorageId").takeIf { it.isNotBlank() }
+            val excluded = buildSet {
+                val arr = o.optJSONArray("excludedPackages")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val pkg = arr.optString(i).trim()
+                        if (pkg.isNotEmpty()) add(pkg)
+                    }
+                }
+            }
+            AppSettings(globalDns = dns, excludedPackages = excluded, lastActiveStorageId = last)
+        }.getOrElse { AppSettings() }
+    }
+
+    private fun writeSettings(settings: AppSettings) {
+        val excludedArr = JSONArray()
+        settings.excludedPackages.sorted().forEach { excludedArr.put(it) }
+        val obj = JSONObject().apply {
+            put("globalDns", settings.globalDns ?: JSONObject.NULL)
+            put("excludedPackages", excludedArr)
+            put("lastActiveStorageId", settings.lastActiveStorageId ?: JSONObject.NULL)
+        }
+        writeAtomic(settingsFile, obj.toString().toByteArray(StandardCharsets.UTF_8))
     }
 
     suspend fun list(): List<VpnProfile> = withContext(Dispatchers.IO) {

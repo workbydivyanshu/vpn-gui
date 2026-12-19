@@ -1,7 +1,12 @@
 package io.github.workbydivyanshu.vpngui.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,17 +23,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.github.workbydivyanshu.vpngui.data.InstalledAppsProvider
 import io.github.workbydivyanshu.vpngui.domain.ConnectionPhase
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
+import io.github.workbydivyanshu.vpngui.ui.theme.CountryPalettes
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnColors
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnSpacing
 
 @Composable
 fun VpnScreen(
     state: VpnUiState,
+    appsProvider: InstalledAppsProvider,
     onImportClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onConnectClick: (VpnProfile) -> Unit,
@@ -40,129 +51,186 @@ fun VpnScreen(
     onDnsClick: () -> Unit,
     onDismissDnsDialog: () -> Unit,
     onSelectGlobalDns: (String?) -> Unit,
+    onAlwaysOnClick: () -> Unit,
+    onDismissAlwaysOnDialog: () -> Unit,
+    onOpenVpnSettings: () -> Unit,
+    onExcludedClick: () -> Unit,
+    onDismissExcludedDialog: () -> Unit,
+    onSaveExcludedApps: (Set<String>) -> Unit,
     onDismissBanner: () -> Unit,
 ) {
-    Scaffold(
-        containerColor = VpnColors.Bg,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = {
-            BottomActionBar(
-                busy = state.busy,
-                showImport = state.profiles.isNotEmpty(),
-                onImportClick = onImportClick,
-                onRefreshClick = onRefreshClick,
-            )
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .consumeWindowInsets(innerPadding),
-            contentPadding = PaddingValues(
-                start = VpnSpacing.Page,
-                end = VpnSpacing.Page,
-                top = innerPadding.calculateTopPadding() + VpnSpacing.Xl,
-                bottom = innerPadding.calculateBottomPadding() + VpnSpacing.Lg,
+    val targetPalette = when (val phase = state.phase) {
+        is ConnectionPhase.Connected -> CountryPalettes.forCountryCode(state.activeProfile?.countryCode)
+        is ConnectionPhase.Connecting -> {
+            val p = state.profiles.firstOrNull { it.storageId == phase.storageId }
+            CountryPalettes.forCountryCode(p?.countryCode)
+        }
+        is ConnectionPhase.Disconnecting, ConnectionPhase.Idle -> CountryPalettes.Idle
+    }
+
+    val colorAnim = tween<Color>(durationMillis = 650, easing = FastOutSlowInEasing)
+    val bgColor by animateColorAsState(targetPalette.background, colorAnim, label = "bg")
+    val glowTop by animateColorAsState(targetPalette.glowTop, colorAnim, label = "glowTop")
+    val glowSecondary by animateColorAsState(targetPalette.glowSecondary, colorAnim, label = "glowSec")
+    val accent by animateColorAsState(targetPalette.accent, colorAnim, label = "accent")
+    val accentDeep by animateColorAsState(targetPalette.accentDeep, colorAnim, label = "accentDeep")
+    val cardActive by animateColorAsState(targetPalette.cardActive, colorAnim, label = "cardActive")
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to glowTop.copy(alpha = 0.55f),
+                        0.32f to glowSecondary.copy(alpha = 0.24f),
+                        0.72f to Color.Transparent,
+                    ),
+                ),
             ),
-            verticalArrangement = Arrangement.spacedBy(VpnSpacing.Md),
-        ) {
-            item(key = "header") {
-                StatusHeader(state = state)
-            }
-
-            if (state.readout != null && state.activeProfile != null) {
-                item(key = "readout") {
-                    ReadoutStrip(readout = state.readout)
-                }
-            }
-
-            item(key = "dns_row") {
-                DnsSettingRow(
-                    globalDns = state.globalDns,
-                    onClick = onDnsClick,
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                BottomActionBar(
+                    busy = state.busy,
+                    showImport = state.profiles.isNotEmpty(),
+                    onImportClick = onImportClick,
+                    onRefreshClick = onRefreshClick,
                 )
-            }
-
-            item(key = "banners") {
-                Column(verticalArrangement = Arrangement.spacedBy(VpnSpacing.Sm)) {
-                    AnimatedVisibility(visible = state.error != null) {
-                        state.error?.let { msg ->
-                            BannerCard(
-                                message = msg,
-                                background = VpnColors.ErrorBg,
-                                foreground = VpnColors.Error,
-                                onDismiss = onDismissBanner,
-                            )
-                        }
-                    }
-                    AnimatedVisibility(visible = state.statusNote != null && state.error == null) {
-                        state.statusNote?.let { msg ->
-                            BannerCard(
-                                message = msg,
-                                background = VpnColors.AccentDeep,
-                                foreground = VpnColors.Accent,
-                                onDismiss = onDismissBanner,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (state.loading) {
-                item(key = "loading") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(VpnSpacing.Md),
-                        modifier = Modifier.padding(vertical = VpnSpacing.Xl),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = VpnColors.Accent,
-                        )
-                        Text(
-                            text = "Reading encrypted profiles…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VpnColors.Dim,
-                        )
-                    }
-                }
-            } else if (state.profiles.isEmpty()) {
-                item(key = "empty") {
-                    EmptyProfilesCard(onImportClick = onImportClick)
-                }
-                item(key = "specs") {
-                    SpecsStrip()
-                }
-            } else {
-                item(key = "section_label") {
+            },
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding),
+                contentPadding = PaddingValues(
+                    start = VpnSpacing.Page,
+                    end = VpnSpacing.Page,
+                    top = innerPadding.calculateTopPadding() + VpnSpacing.Lg,
+                    bottom = innerPadding.calculateBottomPadding() + VpnSpacing.Lg,
+                ),
+                verticalArrangement = Arrangement.spacedBy(VpnSpacing.Md),
+            ) {
+                item(key = "eyebrow") {
                     Text(
-                        text = "Profiles · ${state.profiles.size}",
+                        text = if (state.activeProfile != null) {
+                            "WireGuard · ${state.activeProfile?.country?.ifEmpty { "Active tunnel" }}"
+                        } else {
+                            "WireGuard · Local switchboard"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = VpnColors.Faint,
-                        modifier = Modifier.padding(top = VpnSpacing.Xs),
                     )
                 }
-                items(
-                    items = state.profiles,
-                    key = { it.storageId },
-                ) { profile ->
-                    val isActive = state.activeProfile?.storageId == profile.storageId
-                    val isTransitioning = when (val phase = state.phase) {
-                        is ConnectionPhase.Connecting -> phase.storageId == profile.storageId
-                        is ConnectionPhase.Disconnecting -> phase.storageId == profile.storageId
-                        ConnectionPhase.Idle, is ConnectionPhase.Connected -> false
-                    }
-                    ProfileCard(
-                        profile = profile,
-                        isActive = isActive,
-                        hasAnyActive = state.activeProfile != null,
-                        busy = state.busy,
-                        isTransitioning = isTransitioning,
-                        onConnect = { onConnectClick(profile) },
+
+                item(key = "hero") {
+                    HeroCard(
+                        state = state,
+                        palette = targetPalette,
+                        accent = accent,
+                        accentDeep = accentDeep,
+                        cardActive = cardActive,
+                        onQuickConnect = onConnectClick,
                         onDisconnect = onDisconnectClick,
-                        onEdit = { onEditClick(profile) },
                     )
+                }
+
+                item(key = "quick_controls") {
+                    QuickControlRow(
+                        globalDns = state.globalDns,
+                        systemVpn = state.systemVpn,
+                        excludedCount = state.excludedPackages.size,
+                        accent = accent,
+                        onDnsClick = onDnsClick,
+                        onKillSwitchClick = onAlwaysOnClick,
+                        onSplitTunnelClick = onExcludedClick,
+                    )
+                }
+
+                item(key = "banners") {
+                    Column(verticalArrangement = Arrangement.spacedBy(VpnSpacing.Sm)) {
+                        AnimatedVisibility(visible = state.error != null) {
+                            state.error?.let { msg ->
+                                BannerCard(
+                                    message = msg,
+                                    background = VpnColors.ErrorBg,
+                                    foreground = VpnColors.Error,
+                                    onDismiss = onDismissBanner,
+                                )
+                            }
+                        }
+                        AnimatedVisibility(visible = state.statusNote != null && state.error == null) {
+                            state.statusNote?.let { msg ->
+                                BannerCard(
+                                    message = msg,
+                                    background = accentDeep,
+                                    foreground = accent,
+                                    onDismiss = onDismissBanner,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.loading) {
+                    item(key = "loading") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(VpnSpacing.Md),
+                            modifier = Modifier.padding(vertical = VpnSpacing.Xl),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = accent,
+                            )
+                            Text(
+                                text = "Reading encrypted profiles…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = VpnColors.Dim,
+                            )
+                        }
+                    }
+                } else if (state.profiles.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyProfilesCard(accent = accent, onImportClick = onImportClick)
+                    }
+                    item(key = "specs") {
+                        SpecsStrip()
+                    }
+                } else {
+                    item(key = "section_label") {
+                        Text(
+                            text = "Locations · ${state.profiles.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VpnColors.Faint,
+                            modifier = Modifier.padding(top = VpnSpacing.Xs),
+                        )
+                    }
+                    items(
+                        items = state.profiles,
+                        key = { it.storageId },
+                    ) { profile ->
+                        val isActive = state.activeProfile?.storageId == profile.storageId
+                        val isTransitioning = when (val phase = state.phase) {
+                            is ConnectionPhase.Connecting -> phase.storageId == profile.storageId
+                            is ConnectionPhase.Disconnecting -> phase.storageId == profile.storageId
+                            ConnectionPhase.Idle, is ConnectionPhase.Connected -> false
+                        }
+                        ProfileCard(
+                            profile = profile,
+                            isActive = isActive,
+                            hasAnyActive = state.activeProfile != null,
+                            busy = state.busy,
+                            isTransitioning = isTransitioning,
+                            onConnect = { onConnectClick(profile) },
+                            onDisconnect = onDisconnectClick,
+                            onEdit = { onEditClick(profile) },
+                        )
+                    }
                 }
             }
         }
@@ -183,6 +251,29 @@ fun VpnScreen(
             currentGlobalDns = state.globalDns,
             onDismiss = onDismissDnsDialog,
             onSelect = onSelectGlobalDns,
+        )
+    }
+
+    if (state.showAlwaysOnDialog) {
+        AlwaysOnDialog(
+            systemVpn = state.systemVpn,
+            accent = accent,
+            onDismiss = onDismissAlwaysOnDialog,
+            onOpenVpnSettings = onOpenVpnSettings,
+        )
+    }
+
+    if (state.showExcludedDialog) {
+        ExcludedAppsDialog(
+            apps = state.installedApps,
+            loading = state.loadingApps,
+            initialExcluded = state.excludedPackages,
+            lockdownEnabled = state.systemVpn.known && state.systemVpn.lockdown,
+            isConnected = state.activeProfile != null,
+            accent = accent,
+            appsProvider = appsProvider,
+            onDismiss = onDismissExcludedDialog,
+            onSave = onSaveExcludedApps,
         )
     }
 }

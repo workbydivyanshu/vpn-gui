@@ -23,11 +23,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.workbydivyanshu.vpngui.R
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
+import io.github.workbydivyanshu.vpngui.ui.theme.CountryPalettes
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnColors
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnSpacing
 
@@ -42,15 +44,17 @@ internal fun ProfileCard(
     onDisconnect: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val bg = if (isActive) VpnColors.CardActive else VpnColors.Card
+    val countryPalette = CountryPalettes.forCountryCode(profile.countryCode)
+    val bg = if (isActive) countryPalette.cardActive else VpnColors.Card
     val border = if (isActive) {
-        BorderStroke(1.2.dp, VpnColors.Accent)
+        BorderStroke(1.2.dp, countryPalette.accent)
     } else {
         BorderStroke(1.dp, VpnColors.Hairline)
     }
     val metaParts = buildList {
         add(profile.tunnelName)
         profile.effectiveMtu?.let { add("MTU $it") }
+        profile.dnsOverride?.takeIf { it.isNotBlank() }?.let { add("DNS") }
     }
 
     Surface(
@@ -63,16 +67,18 @@ internal fun ProfileCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = VpnSpacing.Lg,
+                    start = VpnSpacing.Md,
                     top = VpnSpacing.Md,
                     bottom = VpnSpacing.Md,
-                    end = VpnSpacing.Sm,
+                    end = VpnSpacing.Xs,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StatusDot(
-                color = if (isActive) VpnColors.Accent else VpnColors.Faint,
-                sizeDp = 8f,
+            CountryBadge(
+                code = profile.countryCode,
+                active = isActive,
+                accent = countryPalette.accent,
+                accentDeep = countryPalette.accentDeep,
             )
             Spacer(Modifier.width(VpnSpacing.Md))
             Column(
@@ -91,11 +97,12 @@ internal fun ProfileCard(
                 Text(
                     text = metaParts.joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = VpnColors.Dim,
+                    color = if (isActive) countryPalette.accent.copy(alpha = 0.85f) else VpnColors.Dim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.width(VpnSpacing.Sm))
             if (isTransitioning) {
                 Box(
                     modifier = Modifier.size(48.dp),
@@ -104,7 +111,7 @@ internal fun ProfileCard(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = VpnColors.Accent,
+                        color = countryPalette.accent,
                     )
                 }
             } else if (isActive) {
@@ -114,13 +121,11 @@ internal fun ProfileCard(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VpnColors.BtnTonal,
                         contentColor = VpnColors.Text,
-                        disabledContainerColor = VpnColors.BtnTonal.copy(alpha = 0.5f),
-                        disabledContentColor = VpnColors.Faint,
                     ),
-                    contentPadding = PaddingValues(horizontal = VpnSpacing.Lg, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                     shape = MaterialTheme.shapes.small,
                 ) {
-                    Text("Disconnect", style = MaterialTheme.typography.labelLarge)
+                    Text("Off", style = MaterialTheme.typography.labelLarge)
                 }
             } else {
                 Button(
@@ -132,7 +137,7 @@ internal fun ProfileCard(
                         disabledContainerColor = VpnColors.BtnTonal,
                         disabledContentColor = VpnColors.Faint,
                     ),
-                    contentPadding = PaddingValues(horizontal = VpnSpacing.Lg, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                     shape = MaterialTheme.shapes.small,
                 ) {
                     Text(
@@ -144,7 +149,7 @@ internal fun ProfileCard(
             IconButton(
                 onClick = onEdit,
                 enabled = !busy,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_more_vert),

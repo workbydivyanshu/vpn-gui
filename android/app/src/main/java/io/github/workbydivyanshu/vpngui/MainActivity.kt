@@ -1,10 +1,12 @@
 package io.github.workbydivyanshu.vpngui
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,7 +27,7 @@ import java.nio.charset.StandardCharsets
 class MainActivity : ComponentActivity() {
     private val viewModel: VpnViewModel by viewModels {
         val app = application as VpnApplication
-        VpnViewModelFactory(app.profileStore, app.wireGuard, app.geoIp)
+        VpnViewModelFactory(app.profileStore, app.wireGuard, app.geoIp, app.installedApps)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             VpnGuiTheme {
+                val app = application as VpnApplication
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
 
                 val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -69,6 +72,7 @@ class MainActivity : ComponentActivity() {
 
                 VpnScreen(
                     state = state,
+                    appsProvider = app.installedApps,
                     onImportClick = { importLauncher.launch(arrayOf("*/*")) },
                     onRefreshClick = viewModel::refresh,
                     onConnectClick = viewModel::requestConnect,
@@ -80,6 +84,19 @@ class MainActivity : ComponentActivity() {
                     onDnsClick = viewModel::openDnsDialog,
                     onDismissDnsDialog = viewModel::dismissDnsDialog,
                     onSelectGlobalDns = viewModel::saveGlobalDns,
+                    onAlwaysOnClick = viewModel::openAlwaysOnDialog,
+                    onDismissAlwaysOnDialog = viewModel::dismissAlwaysOnDialog,
+                    onOpenVpnSettings = {
+                        viewModel.dismissAlwaysOnDialog()
+                        try {
+                            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                        } catch (_: Exception) {
+                            viewModel.reportError("Could not open system VPN settings")
+                        }
+                    },
+                    onExcludedClick = viewModel::openExcludedDialog,
+                    onDismissExcludedDialog = viewModel::dismissExcludedDialog,
+                    onSaveExcludedApps = viewModel::saveExcludedApps,
                     onDismissBanner = viewModel::clearBanner,
                 )
             }

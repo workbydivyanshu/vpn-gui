@@ -41,6 +41,27 @@ object ProfileNaming {
         return ""
     }
 
+    fun countryCodeFor(nameOrId: String): String {
+        val lower = nameOrId.lowercase(Locale.ROOT)
+        return when {
+            lower == "switzerland" || lower.startsWith("ch") -> "CH"
+            lower == "romania" || lower.startsWith("ro") -> "RO"
+            lower == "germany" || lower.startsWith("de") -> "DE"
+            lower == "netherlands" || lower.startsWith("nl") -> "NL"
+            lower == "france" || lower.startsWith("fr") -> "FR"
+            lower == "sweden" || lower.startsWith("se") -> "SE"
+            lower == "iceland" || lower.startsWith("is") -> "IS"
+            lower == "united kingdom" || lower.startsWith("gb") || lower.startsWith("uk") -> "GB"
+            lower == "united states" || lower.startsWith("us") -> "US"
+            lower == "japan" || lower.startsWith("jp") -> "JP"
+            lower == "singapore" || lower.startsWith("sg") -> "SG"
+            else -> {
+                val fromCountry = countryFor(nameOrId)
+                if (fromCountry.isNotEmpty()) countryCodeFor(fromCountry) else "WG"
+            }
+        }
+    }
+
     fun labelFor(id: String): String {
         val country = countryFor(id)
         if (country.isNotEmpty() && id.contains('-')) {
@@ -128,6 +149,32 @@ object ProfileNaming {
         return upsertInterfaceField(rawConfig, "DNS", normalized)
     }
 
+    fun applyExcludedApps(rawConfig: String, excludedPackages: Set<String>): String {
+        val cleaned = excludedPackages
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.contains(',') && !it.contains(' ') }
+            .sorted()
+        if (cleaned.isEmpty()) return removeInterfaceField(rawConfig, "ExcludedApplications")
+        return upsertInterfaceField(rawConfig, "ExcludedApplications", cleaned.joinToString(", "))
+    }
+
+    private fun removeInterfaceField(rawConfig: String, key: String): String {
+        val lines = rawConfig.replace("\r\n", "\n").split('\n')
+        var inInterface = false
+        return lines.filterNot { rawLine ->
+            val trimmed = rawLine.substringBefore('#').trim()
+            if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+                inInterface = trimmed.equals("[Interface]", ignoreCase = true)
+                false
+            } else if (inInterface) {
+                val eq = trimmed.indexOf('=')
+                eq > 0 && trimmed.substring(0, eq).trim().equals(key, ignoreCase = true)
+            } else {
+                false
+            }
+        }.joinToString("\n")
+    }
+
     private fun upsertInterfaceField(rawConfig: String, key: String, value: String): String {
         val lines = rawConfig.replace("\r\n", "\n").split('\n').toMutableList()
         var interfaceStart = -1
@@ -189,5 +236,17 @@ object ProfileNaming {
         val mb = kb / 1024.0
         if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
         return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+    }
+
+    fun formatDuration(elapsedMillis: Long): String {
+        val totalSeconds = (elapsedMillis / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        }
     }
 }

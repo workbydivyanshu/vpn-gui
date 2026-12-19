@@ -6,6 +6,7 @@ import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import io.github.workbydivyanshu.vpngui.domain.ProfileNaming
+import io.github.workbydivyanshu.vpngui.domain.SystemVpnState
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,17 +31,32 @@ class WireGuardController(private val context: Context) {
 
     fun runningTunnelNames(): Set<String> = backend.runningTunnelNames
 
+    fun systemVpnState(): SystemVpnState {
+        return try {
+            SystemVpnState(
+                alwaysOn = backend.isAlwaysOn,
+                lockdown = backend.isLockdownEnabled,
+                known = true,
+            )
+        } catch (_: Exception) {
+            SystemVpnState(known = false)
+        }
+    }
+
     suspend fun connect(
         profile: VpnProfile,
         rawConfig: String,
         globalDns: String?,
+        excludedPackages: Set<String>,
         onState: (Tunnel.State) -> Unit,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val withMtu = ProfileNaming.applyMtuOverride(rawConfig, profile.mtuOverride)
             val dnsOverride = profile.dnsOverride?.takeIf { it.isNotBlank() }
                 ?: globalDns?.takeIf { it.isNotBlank() }
-            val effectiveRaw = ProfileNaming.applyDnsOverride(withMtu, dnsOverride)
+            val withDns = ProfileNaming.applyDnsOverride(withMtu, dnsOverride)
+            val validExcluded = InstalledAppsProvider(context).filterInstalled(excludedPackages)
+            val effectiveRaw = ProfileNaming.applyExcludedApps(withDns, validExcluded)
             val parsed = Config.parse(BufferedReader(StringReader(effectiveRaw)))
             val tunnel = tunnels.getOrPut(profile.tunnelName) {
                 NamedTunnel(profile.tunnelName, onState)

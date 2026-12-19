@@ -14,12 +14,31 @@ data class VpnProfile(
 ) {
     val effectiveMtu: Int? get() = mtuOverride ?: configMtu
 
+    val countryCode: String get() = ProfileNaming.countryCodeFor(country.ifEmpty { id })
+
     fun effectiveDns(globalDns: String?): String {
         return dnsOverride?.takeIf { it.isNotBlank() }
             ?: globalDns?.takeIf { it.isNotBlank() }
             ?: dns
     }
 }
+
+data class AppSettings(
+    val globalDns: String? = null,
+    val excludedPackages: Set<String> = emptySet(),
+    val lastActiveStorageId: String? = null,
+)
+
+data class InstalledApp(
+    val packageName: String,
+    val label: String,
+)
+
+data class SystemVpnState(
+    val alwaysOn: Boolean = false,
+    val lockdown: Boolean = false,
+    val known: Boolean = false,
+)
 
 data class PublicEndpoint(
     val ip: String,
@@ -29,10 +48,21 @@ data class PublicEndpoint(
 data class TunnelReadout(
     val tunnelIp: String,
     val dns: String,
+    val dnsLabel: String,
+    val mtu: Int?,
+    val baselineEndpoint: PublicEndpoint?,
     val publicEndpoint: PublicEndpoint?,
     val rxBytes: Long,
     val txBytes: Long,
-)
+    val connectedSinceMillis: Long,
+) {
+    val ipChanged: Boolean
+        get() {
+            val base = baselineEndpoint?.ip ?: return false
+            val cur = publicEndpoint?.ip ?: return false
+            return base.isNotBlank() && cur.isNotBlank() && base != cur
+        }
+}
 
 data class ConfigSummary(
     val address: String,

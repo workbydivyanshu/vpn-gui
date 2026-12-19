@@ -110,5 +110,29 @@ class ProfileNamingTest {
         assertEquals("512 B", ProfileNaming.formatBytes(512))
         assertEquals("2.0 KB", ProfileNaming.formatBytes(2048))
         assertEquals("1.5 MB", ProfileNaming.formatBytes(1536 * 1024L))
+        assertEquals("00:00", ProfileNaming.formatDuration(0L))
+        assertEquals("04:09", ProfileNaming.formatDuration(249_000L))
+        assertEquals("01:02:03", ProfileNaming.formatDuration(3_723_000L))
+    }
+
+    @Test
+    fun countryCodesAndExcludedAppsOverride() {
+        assertEquals("CH", ProfileNaming.countryCodeFor("Switzerland"))
+        assertEquals("RO", ProfileNaming.countryCodeFor("vpn-ro-7"))
+        assertEquals("DE", ProfileNaming.countryCodeFor("de7"))
+        assertEquals("WG", ProfileNaming.countryCodeFor("office-gw"))
+
+        val base = "[Interface]\nPrivateKey = FAKE=\nAddress = 192.0.2.2/32\n\n[Peer]\nEndpoint = 198.51.100.10:51820"
+        val withExcl = ProfileNaming.applyExcludedApps(base, setOf("com.example.two", "com.example.one"))
+        assertTrue(withExcl.contains("ExcludedApplications = com.example.one, com.example.two"))
+        assertTrue(withExcl.contains("PrivateKey = FAKE="))
+        assertTrue(withExcl.contains("[Peer]"))
+
+        val replaced = ProfileNaming.applyExcludedApps(withExcl, setOf("com.example.three"))
+        assertTrue(replaced.contains("ExcludedApplications = com.example.three"))
+        assertFalse(replaced.contains("com.example.one"))
+
+        val cleared = ProfileNaming.applyExcludedApps(replaced, emptySet())
+        assertFalse(cleared.contains("ExcludedApplications"))
     }
 }

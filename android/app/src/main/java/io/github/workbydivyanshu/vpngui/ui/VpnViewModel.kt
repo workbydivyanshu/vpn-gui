@@ -6,9 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.wireguard.android.backend.Tunnel
 import io.github.workbydivyanshu.vpngui.data.GeoIpClient
+import io.github.workbydivyanshu.vpngui.data.InstalledAppsProvider
 import io.github.workbydivyanshu.vpngui.data.ProfileStore
 import io.github.workbydivyanshu.vpngui.data.WireGuardController
 import io.github.workbydivyanshu.vpngui.domain.ConnectionPhase
+import io.github.workbydivyanshu.vpngui.domain.DnsPresets
 import io.github.workbydivyanshu.vpngui.domain.TunnelReadout
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
 import kotlinx.coroutines.Job
@@ -31,6 +33,7 @@ class VpnViewModel(
     private val store: ProfileStore,
     private val wireGuard: WireGuardController,
     private val geoIp: GeoIpClient,
+    private val appsProvider: InstalledAppsProvider,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(VpnUiState())
@@ -41,6 +44,7 @@ class VpnViewModel(
 
     private var pendingConnectId: String? = null
     private var statsJob: Job? = null
+    private var connectedAtMillis: Long = 0L
 
     init {
         refresh()
@@ -49,29 +53,45 @@ class VpnViewModel(
     fun refresh() {
         viewModelScope.launch {
             val profiles = store.list()
-            val globalDns = store.getGlobalDns()
+            val settings = store.getSettings()
             val running = wireGuard.runningTunnelNames()
             val active = profiles.firstOrNull { it.tunnelName in running }
+            val systemVpn = wireGuard.systemVpnState()
             val nextPhase = if (active != null) {
+                if (connectedAtMillis == 0L) connectedAtMillis = System.currentTimeMillis()
                 ConnectionPhase.Connected(active.storageId)
             } else {
+                connectedAtMillis = 0L
                 ConnectionPhase.Idle
             }
             _uiState.update { state ->
                 state.copy(
                     loading = false,
                     profiles = profiles,
-                    globalDns = globalDns,
+                    globalDns = settings.globalDns,
+                    excludedPackages = settings.excludedPackages,
+                    lastActiveStorageId = settings.lastActiveStorageId,
+                    systemVpn = systemVpn,
                     phase = if (state.busy) state.phase else nextPhase,
                     readout = if (active != null) state.readout else null,
+                    nowMillis = System.currentTimeMillis(),
                 )
             }
             if (active != null) {
-                refreshReadout(active, globalDns)
+                refreshReadout(active, settings.globalDns, settleRetry = false)
                 ensureStatsLoop(active)
             } else {
                 stopStatsLoop()
+                fetchBaselineIfMissing()
             }
+        }
+    }
+
+    private suspend fun fetchBaselineIfMissing() {
+        if (_uiState.value.baselineEndpoint != null) return
+        val base = geoIp.fetch() ?: return
+        _uiState.update { state ->
+            if (state.activeProfile != null) state else state.copy(baselineEndpoint = base)
         }
     }
 
@@ -93,20 +113,13 @@ class VpnViewModel(
                 imported > 1 -> "Imported $imported profiles"
                 else -> null
             }
-            _uiState.update {
-                it.copy(
-                    profiles = updated,
-                    statusNote = note,
-                    error = firstError,
-                )
-            }
+            _uiState.update { it.copy(profiles = updated, statusNote = note, error = firstError) }
         }
     }
 
     fun requestConnect(profile: VpnProfile) {
         if (_uiState.value.busy) return
-        val active = _uiState.value.activeProfile
-        if (active?.storageId == profile.storageId) return
+        if (_uiState.value.activeProfile?.storageId == profile.storageId) return
         val permissionIntent = wireGuard.prepareIntent()
         if (permissionIntent != null) {
             pendingConnectId = profile.storageId
@@ -129,6 +142,7 @@ class VpnViewModel(
     private fun connectInternal(storageId: String) {
         val profile = _uiState.value.profiles.firstOrNull { it.storageId == storageId } ?: return
         viewModelScope.launch {
+            val prevBaseline = _uiState.value.baselineEndpoint
             _uiState.update {
                 it.copy(
                     phase = ConnectionPhase.Connecting(storageId),
@@ -146,11 +160,22 @@ class VpnViewModel(
                 return@launch
             }
             val globalDns = _uiState.value.globalDns
-            wireGuard.connect(profile, rawConfig, globalDns) { newState ->
+            val excluded = _uiState.value.excludedPackages
+            wireGuard.connect(profile, rawConfig, globalDns, excluded) { newState ->
                 handleBackendState(profile.storageId, newState)
             }.onSuccess {
-                _uiState.update { it.copy(phase = ConnectionPhase.Connected(storageId)) }
-                refreshReadout(profile, globalDns)
+                connectedAtMillis = System.currentTimeMillis()
+                store.setLastActiveStorageId(storageId)
+                _uiState.update {
+                    it.copy(
+                        phase = ConnectionPhase.Connected(storageId),
+                        lastActiveStorageId = storageId,
+                        baselineEndpoint = prevBaseline,
+                        systemVpn = wireGuard.systemVpnState(),
+                        nowMillis = connectedAtMillis,
+                    )
+                }
+                refreshReadout(profile, globalDns, settleRetry = true)
                 ensureStatsLoop(profile)
             }.onFailure { err ->
                 _uiState.update {
@@ -178,9 +203,8 @@ class VpnViewModel(
             wireGuard.disconnect(active.tunnelName) { newState ->
                 handleBackendState(active.storageId, newState)
             }.onSuccess {
-                _uiState.update {
-                    it.copy(phase = ConnectionPhase.Idle, readout = null)
-                }
+                connectedAtMillis = 0L
+                _uiState.update { it.copy(phase = ConnectionPhase.Idle, readout = null) }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -208,15 +232,65 @@ class VpnViewModel(
         _uiState.update { it.copy(showDnsDialog = false) }
     }
 
+    fun openAlwaysOnDialog() {
+        _uiState.update {
+            it.copy(showAlwaysOnDialog = true, systemVpn = wireGuard.systemVpnState(), error = null)
+        }
+    }
+
+    fun dismissAlwaysOnDialog() {
+        _uiState.update { it.copy(showAlwaysOnDialog = false) }
+    }
+
+    fun openExcludedDialog() {
+        _uiState.update { it.copy(showExcludedDialog = true, error = null) }
+        if (_uiState.value.installedApps.isNotEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(loadingApps = true) }
+            val apps = appsProvider.listLaunchableApps()
+            _uiState.update { it.copy(installedApps = apps, loadingApps = false) }
+        }
+    }
+
+    fun dismissExcludedDialog() {
+        _uiState.update { it.copy(showExcludedDialog = false) }
+    }
+
+    fun saveExcludedApps(packages: Set<String>) {
+        viewModelScope.launch {
+            store.setExcludedPackages(packages)
+                .onSuccess { settings ->
+                    val connected = _uiState.value.activeProfile != null
+                    val count = settings.excludedPackages.size
+                    val note = when {
+                        count == 0 -> "All apps use the VPN"
+                        connected -> "$count excluded — reconnect to apply"
+                        else -> "$count apps excluded from VPN"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            excludedPackages = settings.excludedPackages,
+                            showExcludedDialog = false,
+                            statusNote = note,
+                            error = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(error = err.message ?: "Could not save app exclusions") }
+                }
+        }
+    }
+
     fun saveGlobalDns(servers: String?) {
         viewModelScope.launch {
             store.setGlobalDns(servers)
-                .onSuccess { saved ->
+                .onSuccess { settings ->
                     val connected = _uiState.value.activeProfile != null
-                    val label = io.github.workbydivyanshu.vpngui.domain.DnsPresets.displayName(saved)
+                    val label = DnsPresets.displayName(settings.globalDns)
                     _uiState.update {
                         it.copy(
-                            globalDns = saved,
+                            globalDns = settings.globalDns,
                             showDnsDialog = false,
                             statusNote = if (connected) "DNS set to $label — reconnect to apply" else "DNS set to $label",
                             error = null,
@@ -265,6 +339,7 @@ class VpnViewModel(
             if (isActive) {
                 stopStatsLoop()
                 wireGuard.disconnect(profile.tunnelName) {}
+                connectedAtMillis = 0L
             }
             store.delete(profile.storageId)
                 .onSuccess { updated ->
@@ -302,23 +377,37 @@ class VpnViewModel(
     private fun handleBackendState(storageId: String, newState: Tunnel.State) {
         if (newState == Tunnel.State.DOWN && _uiState.value.activeProfile?.storageId == storageId) {
             stopStatsLoop()
+            connectedAtMillis = 0L
             _uiState.update { it.copy(phase = ConnectionPhase.Idle, readout = null) }
         }
     }
 
-    private suspend fun refreshReadout(profile: VpnProfile, globalDns: String?) {
+    private suspend fun refreshReadout(profile: VpnProfile, globalDns: String?, settleRetry: Boolean) {
         val (rx, tx) = wireGuard.statistics(profile.tunnelName)
         val effectiveDns = profile.effectiveDns(globalDns)
+        val dnsLabel = when {
+            !profile.dnsOverride.isNullOrBlank() -> DnsPresets.displayName(profile.dnsOverride)
+            !globalDns.isNullOrBlank() -> DnsPresets.displayName(globalDns)
+            else -> "Config"
+        }
+        val since = if (connectedAtMillis > 0L) connectedAtMillis else System.currentTimeMillis()
         _uiState.update { state ->
             state.copy(
                 readout = TunnelReadout(
                     tunnelIp = profile.address,
                     dns = effectiveDns,
+                    dnsLabel = dnsLabel,
+                    mtu = profile.effectiveMtu,
+                    baselineEndpoint = state.baselineEndpoint,
                     publicEndpoint = state.readout?.publicEndpoint,
                     rxBytes = rx,
                     txBytes = tx,
+                    connectedSinceMillis = since,
                 ),
             )
+        }
+        if (settleRetry) {
+            delay(900)
         }
         val endpoint = geoIp.fetch()
         _uiState.update { state ->
@@ -327,9 +416,13 @@ class VpnViewModel(
                 readout = state.readout?.copy(publicEndpoint = endpoint) ?: TunnelReadout(
                     tunnelIp = profile.address,
                     dns = effectiveDns,
+                    dnsLabel = dnsLabel,
+                    mtu = profile.effectiveMtu,
+                    baselineEndpoint = state.baselineEndpoint,
                     publicEndpoint = endpoint,
                     rxBytes = rx,
                     txBytes = tx,
+                    connectedSinceMillis = since,
                 ),
             )
         }
@@ -339,12 +432,15 @@ class VpnViewModel(
         if (statsJob?.isActive == true) return
         statsJob = viewModelScope.launch {
             while (isActive) {
-                delay(2_000)
+                delay(1_000)
                 val active = _uiState.value.activeProfile ?: break
                 if (active.storageId != profile.storageId) break
                 val (rx, tx) = wireGuard.statistics(active.tunnelName)
                 _uiState.update { state ->
-                    state.copy(readout = state.readout?.copy(rxBytes = rx, txBytes = tx))
+                    state.copy(
+                        nowMillis = System.currentTimeMillis(),
+                        readout = state.readout?.copy(rxBytes = rx, txBytes = tx),
+                    )
                 }
             }
         }
@@ -365,9 +461,10 @@ class VpnViewModelFactory(
     private val store: ProfileStore,
     private val wireGuard: WireGuardController,
     private val geoIp: GeoIpClient,
+    private val appsProvider: InstalledAppsProvider,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        return VpnViewModel(store, wireGuard, geoIp) as T
+        return VpnViewModel(store, wireGuard, geoIp, appsProvider) as T
     }
 }
