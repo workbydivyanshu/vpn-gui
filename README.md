@@ -94,6 +94,29 @@ Layout: `src/model.rs` (pure parsing/labels), `src/backend.rs` (nmcli +
 network calls, the only module that spawns processes), `src/theme.rs`
 (all design tokens), `src/main.rs` (window).
 
+## Android app
+
+A standalone Android companion app lives in [`android/`](android/) using
+Jetpack Compose + Material 3 and the official `com.wireguard.android:tunnel`
+backend (`GoBackend` over Android `VpnService`, no root required).
+
+- Same quiet graphite / signal-green UI and one-tunnel-at-a-time switching
+- Zero bundled configs and zero storage permissions — import provider `.conf`
+  files via Android's document picker
+- Configs stored encrypted in device-only storage with Android Keystore
+  (`AES/GCM/NoPadding`), backups disabled, cleartext traffic disabled
+- Public IP/country lookup over HTTPS (`get.geojs.io`)
+- Optional per-profile label and MTU override (e.g. `1240` on restrictive
+  networks)
+
+Build and install from `android/` (requires JDK 17+ and Android SDK 36):
+
+```sh
+cd android
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
