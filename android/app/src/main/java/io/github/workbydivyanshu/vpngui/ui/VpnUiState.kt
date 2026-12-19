@@ -12,6 +12,8 @@ data class VpnUiState(
     val error: String? = null,
     val statusNote: String? = null,
     val editingProfile: VpnProfile? = null,
+    val globalDns: String? = null,
+    val showDnsDialog: Boolean = false,
 ) {
     val busy: Boolean
         get() = phase is ConnectionPhase.Connecting || phase is ConnectionPhase.Disconnecting

@@ -32,12 +32,14 @@ import io.github.workbydivyanshu.vpngui.ui.theme.VpnSpacing
 @Composable
 fun EditProfileDialog(
     profile: VpnProfile,
+    globalDns: String?,
     onDismiss: () -> Unit,
-    onSave: (label: String, mtuText: String) -> Unit,
+    onSave: (label: String, mtuText: String, dnsText: String) -> Unit,
     onDelete: () -> Unit,
 ) {
     var label by remember(profile.storageId) { mutableStateOf(profile.label) }
     var mtu by remember(profile.storageId) { mutableStateOf(profile.mtuOverride?.toString().orEmpty()) }
+    var dns by remember(profile.storageId) { mutableStateOf(profile.dnsOverride.orEmpty()) }
     var confirmDelete by remember(profile.storageId) { mutableStateOf(false) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -106,6 +108,27 @@ fun EditProfileDialog(
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = dns,
+                        onValueChange = { dns = it },
+                        label = { Text("DNS override (optional)") },
+                        placeholder = {
+                            Text(
+                                text = globalDns ?: profile.dns.ifEmpty { "Default from config" },
+                                color = VpnColors.Faint,
+                            )
+                        },
+                        supportingText = {
+                            Text(
+                                text = "Leave blank to inherit default DNS",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VpnColors.Faint,
+                            )
+                        },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Spacer(Modifier.height(VpnSpacing.Xs))
                     OutlinedButton(
                         onClick = { confirmDelete = true },
@@ -142,7 +165,7 @@ fun EditProfileDialog(
             } else {
                 Row {
                     Button(
-                        onClick = { onSave(label, mtu) },
+                        onClick = { onSave(label, mtu, dns) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = VpnColors.Text,
                             contentColor = VpnColors.Bg,

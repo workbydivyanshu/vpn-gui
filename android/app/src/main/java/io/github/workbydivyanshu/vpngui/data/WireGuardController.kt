@@ -33,10 +33,14 @@ class WireGuardController(private val context: Context) {
     suspend fun connect(
         profile: VpnProfile,
         rawConfig: String,
+        globalDns: String?,
         onState: (Tunnel.State) -> Unit,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val effectiveRaw = ProfileNaming.applyMtuOverride(rawConfig, profile.mtuOverride)
+            val withMtu = ProfileNaming.applyMtuOverride(rawConfig, profile.mtuOverride)
+            val dnsOverride = profile.dnsOverride?.takeIf { it.isNotBlank() }
+                ?: globalDns?.takeIf { it.isNotBlank() }
+            val effectiveRaw = ProfileNaming.applyDnsOverride(withMtu, dnsOverride)
             val parsed = Config.parse(BufferedReader(StringReader(effectiveRaw)))
             val tunnel = tunnels.getOrPut(profile.tunnelName) {
                 NamedTunnel(profile.tunnelName, onState)

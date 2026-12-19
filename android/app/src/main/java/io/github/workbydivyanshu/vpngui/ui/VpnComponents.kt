@@ -238,6 +238,44 @@ internal fun EmptyProfilesCard(onImportClick: () -> Unit) {
 }
 
 @Composable
+internal fun DnsSettingRow(
+    globalDns: String?,
+    onClick: () -> Unit,
+) {
+    val label = io.github.workbydivyanshu.vpngui.domain.DnsPresets.displayName(globalDns)
+    val valueText = if (globalDns.isNullOrBlank()) label else "$label · $globalDns"
+    Surface(
+        color = VpnColors.Panel,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, VpnColors.Hairline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = VpnSpacing.Lg, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "DNS",
+                style = MaterialTheme.typography.labelSmall,
+                color = VpnColors.Faint,
+            )
+            Spacer(Modifier.width(VpnSpacing.Md))
+            Text(
+                text = "$valueText  ›",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (globalDns.isNullOrBlank()) VpnColors.Dim else VpnColors.Accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+    }
+}
+
+@Composable
 internal fun SpecsStrip() {
     Surface(
         color = VpnColors.Panel,

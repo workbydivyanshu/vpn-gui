@@ -43,6 +43,12 @@ object ProfileNaming {
 
     fun labelFor(id: String): String {
         val country = countryFor(id)
+        if (country.isNotEmpty() && id.contains('-')) {
+            val number = id.substringAfterLast('-').takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            if (number != null) {
+                return "$country $number"
+            }
+        }
         val split = id.indexOfFirst { it.isDigit() }.let { if (it < 0) id.length else it }
         val head = id.substring(0, split)
         val tail = id.substring(split)
@@ -61,7 +67,16 @@ object ProfileNaming {
             .joinToString("")
             .trim('-')
             .ifEmpty { "wg" }
-        val base = cleaned.take(MAX_TUNNEL_NAME)
+        val base = if (cleaned.length <= MAX_TUNNEL_NAME) {
+            cleaned
+        } else {
+            val tailDigits = Regex("-[0-9]{1,4}$").find(cleaned)?.value
+            if (tailDigits != null) {
+                cleaned.take(MAX_TUNNEL_NAME - tailDigits.length).trimEnd('-') + tailDigits
+            } else {
+                cleaned.take(MAX_TUNNEL_NAME)
+            }
+        }.ifEmpty { "wg" }
         if (base !in existing && TUNNEL_NAME_REGEX.matches(base)) {
             return base
         }
@@ -104,11 +119,20 @@ object ProfileNaming {
 
     fun applyMtuOverride(rawConfig: String, mtuOverride: Int?): String {
         if (mtuOverride == null) return rawConfig
-        val validMtu = mtuOverride.coerceIn(576, 9000)
+        return upsertInterfaceField(rawConfig, "MTU", mtuOverride.coerceIn(576, 9000).toString())
+    }
+
+    fun applyDnsOverride(rawConfig: String, dnsOverride: String?): String {
+        val normalized = dnsOverride?.let(DnsPresets::normalizeDnsList).orEmpty()
+        if (normalized.isEmpty()) return rawConfig
+        return upsertInterfaceField(rawConfig, "DNS", normalized)
+    }
+
+    private fun upsertInterfaceField(rawConfig: String, key: String, value: String): String {
         val lines = rawConfig.replace("\r\n", "\n").split('\n').toMutableList()
         var interfaceStart = -1
         var interfaceEnd = lines.size
-        var existingMtuIndex = -1
+        var existingIndex = -1
         for (i in lines.indices) {
             val trimmed = lines[i].substringBefore('#').trim()
             if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
@@ -120,21 +144,22 @@ object ProfileNaming {
                 }
             } else if (interfaceStart != -1) {
                 val eq = trimmed.indexOf('=')
-                if (eq > 0 && trimmed.substring(0, eq).trim().equals("mtu", ignoreCase = true)) {
-                    existingMtuIndex = i
+                if (eq > 0 && trimmed.substring(0, eq).trim().equals(key, ignoreCase = true)) {
+                    existingIndex = i
                 }
             }
         }
         if (interfaceStart == -1) return rawConfig
-        if (existingMtuIndex != -1) {
-            lines[existingMtuIndex] = "MTU = $validMtu"
+        val entry = "$key = $value"
+        if (existingIndex != -1) {
+            lines[existingIndex] = entry
         } else {
             val insertAt = if (interfaceEnd > interfaceStart + 1 && lines[interfaceEnd - 1].isBlank()) {
                 interfaceEnd - 1
             } else {
                 interfaceEnd
             }
-            lines.add(insertAt, "MTU = $validMtu")
+            lines.add(insertAt, entry)
         }
         return lines.joinToString("\n")
     }

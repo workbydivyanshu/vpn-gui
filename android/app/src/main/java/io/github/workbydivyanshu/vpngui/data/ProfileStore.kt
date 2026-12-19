@@ -1,6 +1,7 @@
 package io.github.workbydivyanshu.vpngui.data
 
 import android.content.Context
+import io.github.workbydivyanshu.vpngui.domain.DnsPresets
 import io.github.workbydivyanshu.vpngui.domain.ProfileNaming
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,29 @@ class ProfileStore(
 ) {
     private val dir = File(context.noBackupFilesDir, "profiles").apply { mkdirs() }
     private val indexFile = File(dir, "index.json")
+    private val settingsFile = File(dir, "settings.json")
+
+    suspend fun getGlobalDns(): String? = withContext(Dispatchers.IO) {
+        if (!settingsFile.exists()) return@withContext null
+        runCatching {
+            val o = JSONObject(settingsFile.readText(StandardCharsets.UTF_8))
+            if (o.isNull("globalDns")) null else o.optString("globalDns").takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    suspend fun setGlobalDns(servers: String?): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val normalized = servers?.let(DnsPresets::normalizeDnsList)?.takeIf { it.isNotEmpty() }
+            if (normalized != null) {
+                require(DnsPresets.isValidDnsList(normalized)) {
+                    "Enter valid comma-separated IPv4 or IPv6 DNS addresses"
+                }
+            }
+            val obj = JSONObject().put("globalDns", normalized ?: JSONObject.NULL)
+            writeAtomic(settingsFile, obj.toString().toByteArray(StandardCharsets.UTF_8))
+            normalized
+        }
+    }
 
     suspend fun list(): List<VpnProfile> = withContext(Dispatchers.IO) {
         readIndex()
@@ -63,6 +87,7 @@ class ProfileStore(
         storageId: String,
         newLabel: String,
         newMtuOverride: Int?,
+        newDnsOverride: String? = null,
     ): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanLabel = newLabel.trim()
@@ -70,9 +95,19 @@ class ProfileStore(
             if (newMtuOverride != null) {
                 require(newMtuOverride in 576..9000) { "MTU must be between 576 and 9000" }
             }
+            val cleanDns = newDnsOverride?.let(DnsPresets::normalizeDnsList)?.takeIf { it.isNotEmpty() }
+            if (cleanDns != null) {
+                require(DnsPresets.isValidDnsList(cleanDns)) {
+                    "Enter valid comma-separated IPv4 or IPv6 DNS addresses"
+                }
+            }
             val updated = readIndex().map { profile ->
                 if (profile.storageId == storageId) {
-                    profile.copy(label = cleanLabel, mtuOverride = newMtuOverride)
+                    profile.copy(
+                        label = cleanLabel,
+                        mtuOverride = newMtuOverride,
+                        dnsOverride = cleanDns,
+                    )
                 } else {
                     profile
                 }
@@ -111,6 +146,7 @@ class ProfileStore(
                     dns = o.optString("dns", ""),
                     configMtu = if (o.isNull("configMtu")) null else o.optInt("configMtu"),
                     mtuOverride = if (o.isNull("mtuOverride")) null else o.optInt("mtuOverride"),
+                    dnsOverride = if (o.isNull("dnsOverride")) null else o.optString("dnsOverride").takeIf { it.isNotBlank() },
                 ),
             )
         }
@@ -131,6 +167,7 @@ class ProfileStore(
                     put("dns", p.dns)
                     put("configMtu", p.configMtu ?: JSONObject.NULL)
                     put("mtuOverride", p.mtuOverride ?: JSONObject.NULL)
+                    put("dnsOverride", p.dnsOverride ?: JSONObject.NULL)
                 },
             )
         }

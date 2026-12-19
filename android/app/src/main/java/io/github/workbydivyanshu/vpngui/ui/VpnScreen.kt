@@ -35,8 +35,11 @@ fun VpnScreen(
     onDisconnectClick: () -> Unit,
     onEditClick: (VpnProfile) -> Unit,
     onDismissEditor: () -> Unit,
-    onSaveProfile: (String, String, String) -> Unit,
+    onSaveProfile: (String, String, String, String) -> Unit,
     onDeleteProfile: (VpnProfile) -> Unit,
+    onDnsClick: () -> Unit,
+    onDismissDnsDialog: () -> Unit,
+    onSelectGlobalDns: (String?) -> Unit,
     onDismissBanner: () -> Unit,
 ) {
     Scaffold(
@@ -71,6 +74,13 @@ fun VpnScreen(
                 item(key = "readout") {
                     ReadoutStrip(readout = state.readout)
                 }
+            }
+
+            item(key = "dns_row") {
+                DnsSettingRow(
+                    globalDns = state.globalDns,
+                    onClick = onDnsClick,
+                )
             }
 
             item(key = "banners") {
@@ -161,9 +171,18 @@ fun VpnScreen(
     state.editingProfile?.let { profile ->
         EditProfileDialog(
             profile = profile,
+            globalDns = state.globalDns,
             onDismiss = onDismissEditor,
-            onSave = { label, mtu -> onSaveProfile(profile.storageId, label, mtu) },
+            onSave = { label, mtu, dns -> onSaveProfile(profile.storageId, label, mtu, dns) },
             onDelete = { onDeleteProfile(profile) },
+        )
+    }
+
+    if (state.showDnsDialog) {
+        DnsPickerDialog(
+            currentGlobalDns = state.globalDns,
+            onDismiss = onDismissDnsDialog,
+            onSelect = onSelectGlobalDns,
         )
     }
 }

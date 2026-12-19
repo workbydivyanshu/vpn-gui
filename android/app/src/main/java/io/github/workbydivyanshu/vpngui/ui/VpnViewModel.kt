@@ -49,6 +49,7 @@ class VpnViewModel(
     fun refresh() {
         viewModelScope.launch {
             val profiles = store.list()
+            val globalDns = store.getGlobalDns()
             val running = wireGuard.runningTunnelNames()
             val active = profiles.firstOrNull { it.tunnelName in running }
             val nextPhase = if (active != null) {
@@ -60,12 +61,13 @@ class VpnViewModel(
                 state.copy(
                     loading = false,
                     profiles = profiles,
+                    globalDns = globalDns,
                     phase = if (state.busy) state.phase else nextPhase,
                     readout = if (active != null) state.readout else null,
                 )
             }
             if (active != null) {
-                refreshReadout(active)
+                refreshReadout(active, globalDns)
                 ensureStatsLoop(active)
             } else {
                 stopStatsLoop()
@@ -143,11 +145,12 @@ class VpnViewModel(
                 }
                 return@launch
             }
-            wireGuard.connect(profile, rawConfig) { newState ->
+            val globalDns = _uiState.value.globalDns
+            wireGuard.connect(profile, rawConfig, globalDns) { newState ->
                 handleBackendState(profile.storageId, newState)
             }.onSuccess {
                 _uiState.update { it.copy(phase = ConnectionPhase.Connected(storageId)) }
-                refreshReadout(profile)
+                refreshReadout(profile, globalDns)
                 ensureStatsLoop(profile)
             }.onFailure { err ->
                 _uiState.update {
@@ -197,7 +200,36 @@ class VpnViewModel(
         _uiState.update { it.copy(editingProfile = null) }
     }
 
-    fun saveProfile(storageId: String, label: String, mtuText: String) {
+    fun openDnsDialog() {
+        _uiState.update { it.copy(showDnsDialog = true, error = null) }
+    }
+
+    fun dismissDnsDialog() {
+        _uiState.update { it.copy(showDnsDialog = false) }
+    }
+
+    fun saveGlobalDns(servers: String?) {
+        viewModelScope.launch {
+            store.setGlobalDns(servers)
+                .onSuccess { saved ->
+                    val connected = _uiState.value.activeProfile != null
+                    val label = io.github.workbydivyanshu.vpngui.domain.DnsPresets.displayName(saved)
+                    _uiState.update {
+                        it.copy(
+                            globalDns = saved,
+                            showDnsDialog = false,
+                            statusNote = if (connected) "DNS set to $label — reconnect to apply" else "DNS set to $label",
+                            error = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(error = err.message ?: "Could not save DNS setting") }
+                }
+        }
+    }
+
+    fun saveProfile(storageId: String, label: String, mtuText: String, dnsText: String) {
         val trimmedMtu = mtuText.trim()
         val parsedMtu = if (trimmedMtu.isEmpty()) {
             null
@@ -210,7 +242,7 @@ class VpnViewModel(
             value
         }
         viewModelScope.launch {
-            store.updateProfile(storageId, label, parsedMtu)
+            store.updateProfile(storageId, label, parsedMtu, dnsText)
                 .onSuccess { updated ->
                     _uiState.update {
                         it.copy(
@@ -274,13 +306,14 @@ class VpnViewModel(
         }
     }
 
-    private suspend fun refreshReadout(profile: VpnProfile) {
+    private suspend fun refreshReadout(profile: VpnProfile, globalDns: String?) {
         val (rx, tx) = wireGuard.statistics(profile.tunnelName)
+        val effectiveDns = profile.effectiveDns(globalDns)
         _uiState.update { state ->
             state.copy(
                 readout = TunnelReadout(
                     tunnelIp = profile.address,
-                    dns = profile.dns,
+                    dns = effectiveDns,
                     publicEndpoint = state.readout?.publicEndpoint,
                     rxBytes = rx,
                     txBytes = tx,
@@ -293,7 +326,7 @@ class VpnViewModel(
             state.copy(
                 readout = state.readout?.copy(publicEndpoint = endpoint) ?: TunnelReadout(
                     tunnelIp = profile.address,
-                    dns = profile.dns,
+                    dns = effectiveDns,
                     publicEndpoint = endpoint,
                     rxBytes = rx,
                     txBytes = tx,

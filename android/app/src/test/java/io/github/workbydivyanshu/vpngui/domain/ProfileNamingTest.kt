@@ -19,6 +19,7 @@ class ProfileNamingTest {
         assertEquals("Germany", ProfileNaming.countryFor("de7"))
         assertEquals("Germany 7", ProfileNaming.labelFor("de7"))
         assertEquals("Netherlands", ProfileNaming.countryFor("vpn-nl-free-4"))
+        assertEquals("Netherlands 4", ProfileNaming.labelFor("vpn-nl-free-4"))
         assertEquals("", ProfileNaming.countryFor("office-gw"))
         assertEquals("TUN 9", ProfileNaming.labelFor("tun9"))
     }
@@ -28,6 +29,7 @@ class ProfileNamingTest {
         val nameRegex = Regex("^[a-zA-Z0-9_=+.-]{1,15}$")
         val longName = ProfileNaming.sanitizeTunnelName("very-long-provider-name-123", emptySet())
         assertTrue(longName.length <= 15)
+        assertTrue(longName.endsWith("-123"))
         assertTrue(nameRegex.matches(longName))
 
         val dup = ProfileNaming.sanitizeTunnelName("de7", setOf("de7"))
@@ -73,6 +75,31 @@ class ProfileNamingTest {
         assertEquals(1, Regex("(?i)^MTU\\s*=", RegexOption.MULTILINE).findAll(replaced).count())
 
         assertEquals(base, ProfileNaming.applyMtuOverride(base, null))
+    }
+
+    @Test
+    fun applyDnsOverrideAndValidation() {
+        val base = "[Interface]\nPrivateKey = FAKE=\nAddress = 192.0.2.2/32\nDNS = 192.0.2.1\n\n[Peer]\nEndpoint = 198.51.100.10:51820"
+        val replaced = ProfileNaming.applyDnsOverride(base, "1.1.1.1, 1.0.0.1")
+        assertEquals("1.1.1.1", ProfileNaming.parseConfigSummary(replaced).dns)
+        assertTrue(replaced.contains("DNS = 1.1.1.1, 1.0.0.1"))
+        assertEquals(1, Regex("(?i)^DNS\\s*=", RegexOption.MULTILINE).findAll(replaced).count())
+        assertTrue(replaced.contains("PrivateKey = FAKE="))
+
+        val noDns = "[Interface]\nAddress = 192.0.2.2/32\n\n[Peer]\nEndpoint = 198.51.100.10:51820"
+        val inserted = ProfileNaming.applyDnsOverride(noDns, "9.9.9.9")
+        assertEquals("9.9.9.9", ProfileNaming.parseConfigSummary(inserted).dns)
+        assertEquals(base, ProfileNaming.applyDnsOverride(base, null))
+
+        assertTrue(DnsPresets.isValidDnsList("1.1.1.1, 1.0.0.1"))
+        assertTrue(DnsPresets.isValidDnsList("2606:4700:4700::1111"))
+        assertFalse(DnsPresets.isValidDnsList("999.1.1.1"))
+        assertFalse(DnsPresets.isValidDnsList("not-an-ip"))
+        assertFalse(DnsPresets.isValidDnsList(""))
+        assertEquals("Cloudflare", DnsPresets.displayName("1.1.1.1,1.0.0.1"))
+        assertEquals("Quad9", DnsPresets.displayName("9.9.9.9, 149.112.112.112"))
+        assertEquals("Custom", DnsPresets.displayName("192.0.2.53"))
+        assertEquals("Config default", DnsPresets.displayName(null))
     }
 
     @Test

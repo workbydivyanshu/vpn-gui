@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
                     onDismissEditor = viewModel::dismissEditor,
                     onSaveProfile = viewModel::saveProfile,
                     onDeleteProfile = viewModel::deleteProfile,
+                    onDnsClick = viewModel::openDnsDialog,
+                    onDismissDnsDialog = viewModel::dismissDnsDialog,
+                    onSelectGlobalDns = viewModel::saveGlobalDns,
                     onDismissBanner = viewModel::clearBanner,
                 )
             }

@@ -10,8 +10,15 @@ data class VpnProfile(
     val dns: String,
     val configMtu: Int?,
     val mtuOverride: Int?,
+    val dnsOverride: String? = null,
 ) {
     val effectiveMtu: Int? get() = mtuOverride ?: configMtu
+
+    fun effectiveDns(globalDns: String?): String {
+        return dnsOverride?.takeIf { it.isNotBlank() }
+            ?: globalDns?.takeIf { it.isNotBlank() }
+            ?: dns
+    }
 }
 
 data class PublicEndpoint(
