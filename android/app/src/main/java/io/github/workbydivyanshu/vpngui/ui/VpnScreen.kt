@@ -53,6 +53,7 @@ fun VpnScreen(
     onSelectGlobalDns: (String?) -> Unit,
     onAlwaysOnClick: () -> Unit,
     onDismissAlwaysOnDialog: () -> Unit,
+    onToggleBlockIpv6: (Boolean) -> Unit,
     onOpenVpnSettings: () -> Unit,
     onExcludedClick: () -> Unit,
     onDismissExcludedDialog: () -> Unit,
@@ -142,6 +143,7 @@ fun VpnScreen(
                     QuickControlRow(
                         globalDns = state.globalDns,
                         systemVpn = state.systemVpn,
+                        blockIpv6 = state.blockIpv6,
                         excludedCount = state.excludedPackages.size,
                         accent = accent,
                         onDnsClick = onDnsClick,
@@ -257,7 +259,9 @@ fun VpnScreen(
     if (state.showAlwaysOnDialog) {
         AlwaysOnDialog(
             systemVpn = state.systemVpn,
+            blockIpv6 = state.blockIpv6,
             accent = accent,
+            onToggleBlockIpv6 = onToggleBlockIpv6,
             onDismiss = onDismissAlwaysOnDialog,
             onOpenVpnSettings = onOpenVpnSettings,
         )

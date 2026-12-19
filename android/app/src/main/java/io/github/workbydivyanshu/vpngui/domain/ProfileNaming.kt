@@ -158,6 +158,65 @@ object ProfileNaming {
         return upsertInterfaceField(rawConfig, "ExcludedApplications", cleaned.joinToString(", "))
     }
 
+    fun applyBlockIpv6(rawConfig: String, blockIpv6: Boolean): String {
+        if (!blockIpv6) return rawConfig
+        val lines = rawConfig.replace("\r\n", "\n").split('\n')
+        var section = ""
+        val out = ArrayList<String>(lines.size + 1)
+        var sawAllowedIpsInPeer = false
+        for (rawLine in lines) {
+            val trimmed = rawLine.substringBefore('#').trim()
+            if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+                if (section.equals("[Peer]", ignoreCase = true) && !sawAllowedIpsInPeer) {
+                    out.add("AllowedIPs = 0.0.0.0/0, ::/0")
+                }
+                section = trimmed
+                sawAllowedIpsInPeer = false
+                out.add(rawLine)
+                continue
+            }
+            val eq = trimmed.indexOf('=')
+            if (eq > 0 && section.equals("[Interface]", ignoreCase = true)) {
+                val key = trimmed.substring(0, eq).trim().lowercase(Locale.ROOT)
+                val value = trimmed.substring(eq + 1).trim()
+                if (key == "address") {
+                    val v4 = value.split(',').map { it.trim() }.filter { it.isNotEmpty() && !it.contains(':') }
+                    if (v4.isNotEmpty()) {
+                        out.add("Address = ${v4.joinToString(", ")}")
+                    } else {
+                        out.add(rawLine)
+                    }
+                    continue
+                }
+                if (key == "dns") {
+                    val v4 = value.split(',').map { it.trim() }.filter { it.isNotEmpty() && !it.contains(':') }
+                    if (v4.isNotEmpty()) {
+                        out.add("DNS = ${v4.joinToString(", ")}")
+                    }
+                    continue
+                }
+            }
+            if (eq > 0 && section.equals("[Peer]", ignoreCase = true)) {
+                val key = trimmed.substring(0, eq).trim().lowercase(Locale.ROOT)
+                val value = trimmed.substring(eq + 1).trim()
+                if (key == "allowedips") {
+                    sawAllowedIpsInPeer = true
+                    val entries = value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+                    if (entries.none { it == "::/0" }) {
+                        entries.add("::/0")
+                    }
+                    out.add("AllowedIPs = ${entries.joinToString(", ")}")
+                    continue
+                }
+            }
+            out.add(rawLine)
+        }
+        if (section.equals("[Peer]", ignoreCase = true) && !sawAllowedIpsInPeer) {
+            out.add("AllowedIPs = 0.0.0.0/0, ::/0")
+        }
+        return out.joinToString("\n")
+    }
+
     private fun removeInterfaceField(rawConfig: String, key: String): String {
         val lines = rawConfig.replace("\r\n", "\n").split('\n')
         var inInterface = false

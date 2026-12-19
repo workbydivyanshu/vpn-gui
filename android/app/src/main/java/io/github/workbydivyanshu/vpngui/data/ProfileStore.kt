@@ -55,12 +55,21 @@ class ProfileStore(
         next
     }
 
+    suspend fun setBlockIpv6(enabled: Boolean): Result<AppSettings> = withContext(Dispatchers.IO) {
+        runCatching {
+            val next = readSettings().copy(blockIpv6 = enabled)
+            writeSettings(next)
+            next
+        }
+    }
+
     private fun readSettings(): AppSettings {
         if (!settingsFile.exists()) return AppSettings()
         return runCatching {
             val o = JSONObject(settingsFile.readText(StandardCharsets.UTF_8))
             val dns = if (o.isNull("globalDns")) null else o.optString("globalDns").takeIf { it.isNotBlank() }
             val last = if (o.isNull("lastActiveStorageId")) null else o.optString("lastActiveStorageId").takeIf { it.isNotBlank() }
+            val blockIpv6 = o.optBoolean("blockIpv6", true)
             val excluded = buildSet {
                 val arr = o.optJSONArray("excludedPackages")
                 if (arr != null) {
@@ -70,7 +79,12 @@ class ProfileStore(
                     }
                 }
             }
-            AppSettings(globalDns = dns, excludedPackages = excluded, lastActiveStorageId = last)
+            AppSettings(
+                globalDns = dns,
+                excludedPackages = excluded,
+                lastActiveStorageId = last,
+                blockIpv6 = blockIpv6,
+            )
         }.getOrElse { AppSettings() }
     }
 
@@ -81,6 +95,7 @@ class ProfileStore(
             put("globalDns", settings.globalDns ?: JSONObject.NULL)
             put("excludedPackages", excludedArr)
             put("lastActiveStorageId", settings.lastActiveStorageId ?: JSONObject.NULL)
+            put("blockIpv6", settings.blockIpv6)
         }
         writeAtomic(settingsFile, obj.toString().toByteArray(StandardCharsets.UTF_8))
     }

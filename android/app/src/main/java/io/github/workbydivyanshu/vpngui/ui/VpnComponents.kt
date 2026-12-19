@@ -44,6 +44,7 @@ import io.github.workbydivyanshu.vpngui.ui.theme.VpnSpacing
 internal fun QuickControlRow(
     globalDns: String?,
     systemVpn: SystemVpnState,
+    blockIpv6: Boolean,
     excludedCount: Int,
     accent: Color,
     onDnsClick: () -> Unit,
@@ -55,10 +56,10 @@ internal fun QuickControlRow(
     val killValue = when {
         systemVpn.known && systemVpn.lockdown -> "Locked"
         systemVpn.known && systemVpn.alwaysOn -> "Always-on"
-        systemVpn.known -> "Off"
+        blockIpv6 -> "IPv6 off"
         else -> "Setup"
     }
-    val killHighlighted = systemVpn.known && (systemVpn.lockdown || systemVpn.alwaysOn)
+    val killHighlighted = blockIpv6 || (systemVpn.known && (systemVpn.lockdown || systemVpn.alwaysOn))
     val splitValue = if (excludedCount == 0) "All apps" else "$excludedCount excl."
     val splitHighlighted = excludedCount > 0
 
@@ -75,7 +76,7 @@ internal fun QuickControlRow(
             modifier = Modifier.weight(1f),
         )
         QuickTile(
-            label = "Kill switch",
+            label = "Privacy",
             value = killValue,
             highlighted = killHighlighted,
             accent = accent,

@@ -29,6 +29,6 @@ class GeoIpClient {
     }
 
     private companion object {
-        const val ENDPOINT = "https://get.geojs.io/v1/ip/geo.json"
+        const val ENDPOINT = "https://ipv4.geojs.io/v1/ip/geo.json"
     }
 }

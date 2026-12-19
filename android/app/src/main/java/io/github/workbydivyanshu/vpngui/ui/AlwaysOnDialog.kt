@@ -1,6 +1,7 @@
 package io.github.workbydivyanshu.vpngui.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,11 +9,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,7 +31,9 @@ import io.github.workbydivyanshu.vpngui.ui.theme.VpnSpacing
 @Composable
 fun AlwaysOnDialog(
     systemVpn: SystemVpnState,
+    blockIpv6: Boolean,
     accent: Color,
+    onToggleBlockIpv6: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onOpenVpnSettings: () -> Unit,
 ) {
@@ -37,10 +43,50 @@ fun AlwaysOnDialog(
         titleContentColor = VpnColors.Text,
         textContentColor = VpnColors.Dim,
         title = {
-            Text("Always-on & Kill switch", style = MaterialTheme.typography.titleMedium)
+            Text("Privacy & Kill switch", style = MaterialTheme.typography.titleMedium)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(VpnSpacing.Md)) {
+                Surface(
+                    color = VpnColors.Card,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(
+                        1.dp,
+                        if (blockIpv6) accent.copy(alpha = 0.55f) else VpnColors.Hairline,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleBlockIpv6(!blockIpv6) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = VpnSpacing.Md, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Disable IPv6 (anti-leak)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = VpnColors.Text,
+                            )
+                            Text(
+                                text = "Strips IPv6 address & DNS, blackholes ::/0 in the tunnel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VpnColors.Dim,
+                            )
+                        }
+                        Spacer(Modifier.width(VpnSpacing.Sm))
+                        Switch(
+                            checked = blockIpv6,
+                            onCheckedChange = onToggleBlockIpv6,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = VpnColors.Bg,
+                                checkedTrackColor = accent,
+                                uncheckedThumbColor = VpnColors.Dim,
+                                uncheckedTrackColor = VpnColors.BtnTonal,
+                            ),
+                        )
+                    }
+                }
                 Surface(
                     color = VpnColors.Card,
                     shape = MaterialTheme.shapes.small,

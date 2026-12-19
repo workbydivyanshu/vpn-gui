@@ -135,4 +135,31 @@ class ProfileNamingTest {
         val cleared = ProfileNaming.applyExcludedApps(replaced, emptySet())
         assertFalse(cleared.contains("ExcludedApplications"))
     }
+
+    @Test
+    fun applyBlockIpv6StripsV6AndEnsuresBlackholeRoute() {
+        val dual = """
+            [Interface]
+            PrivateKey = FAKE=
+            Address = 192.0.2.2/32, 2001:db8::2/128
+            DNS = 192.0.2.1, 2001:db8::53
+
+            [Peer]
+            PublicKey = FAKEPEER=
+            AllowedIPs = 0.0.0.0/0
+            Endpoint = 198.51.100.10:51820
+        """.trimIndent()
+        val blocked = ProfileNaming.applyBlockIpv6(dual, true)
+        assertTrue(blocked.contains("Address = 192.0.2.2/32"))
+        assertFalse(blocked.contains("2001:db8::2"))
+        assertTrue(blocked.contains("DNS = 192.0.2.1"))
+        assertFalse(blocked.contains("2001:db8::53"))
+        assertTrue(blocked.contains("AllowedIPs = 0.0.0.0/0, ::/0"))
+        assertTrue(blocked.contains("PrivateKey = FAKE="))
+
+        val idempotent = ProfileNaming.applyBlockIpv6(blocked, true)
+        assertEquals(1, Regex("::/0").findAll(idempotent).count())
+
+        assertEquals(dual, ProfileNaming.applyBlockIpv6(dual, false))
+    }
 }

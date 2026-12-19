@@ -48,6 +48,7 @@ class WireGuardController(private val context: Context) {
         rawConfig: String,
         globalDns: String?,
         excludedPackages: Set<String>,
+        blockIpv6: Boolean,
         onState: (Tunnel.State) -> Unit,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
@@ -56,7 +57,8 @@ class WireGuardController(private val context: Context) {
                 ?: globalDns?.takeIf { it.isNotBlank() }
             val withDns = ProfileNaming.applyDnsOverride(withMtu, dnsOverride)
             val validExcluded = InstalledAppsProvider(context).filterInstalled(excludedPackages)
-            val effectiveRaw = ProfileNaming.applyExcludedApps(withDns, validExcluded)
+            val withExcl = ProfileNaming.applyExcludedApps(withDns, validExcluded)
+            val effectiveRaw = ProfileNaming.applyBlockIpv6(withExcl, blockIpv6)
             val parsed = Config.parse(BufferedReader(StringReader(effectiveRaw)))
             val tunnel = tunnels.getOrPut(profile.tunnelName) {
                 NamedTunnel(profile.tunnelName, onState)

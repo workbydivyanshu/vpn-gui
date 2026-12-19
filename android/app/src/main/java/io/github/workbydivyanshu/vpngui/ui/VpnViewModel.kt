@@ -69,6 +69,7 @@ class VpnViewModel(
                     loading = false,
                     profiles = profiles,
                     globalDns = settings.globalDns,
+                    blockIpv6 = settings.blockIpv6,
                     excludedPackages = settings.excludedPackages,
                     lastActiveStorageId = settings.lastActiveStorageId,
                     systemVpn = systemVpn,
@@ -78,7 +79,7 @@ class VpnViewModel(
                 )
             }
             if (active != null) {
-                refreshReadout(active, settings.globalDns, settleRetry = false)
+                refreshReadout(active, settings.globalDns, settings.blockIpv6, settleRetry = false)
                 ensureStatsLoop(active)
             } else {
                 stopStatsLoop()
@@ -161,7 +162,8 @@ class VpnViewModel(
             }
             val globalDns = _uiState.value.globalDns
             val excluded = _uiState.value.excludedPackages
-            wireGuard.connect(profile, rawConfig, globalDns, excluded) { newState ->
+            val blockIpv6 = _uiState.value.blockIpv6
+            wireGuard.connect(profile, rawConfig, globalDns, excluded, blockIpv6) { newState ->
                 handleBackendState(profile.storageId, newState)
             }.onSuccess {
                 connectedAtMillis = System.currentTimeMillis()
@@ -175,7 +177,7 @@ class VpnViewModel(
                         nowMillis = connectedAtMillis,
                     )
                 }
-                refreshReadout(profile, globalDns, settleRetry = true)
+                refreshReadout(profile, globalDns, blockIpv6, settleRetry = true)
                 ensureStatsLoop(profile)
             }.onFailure { err ->
                 _uiState.update {
@@ -235,6 +237,26 @@ class VpnViewModel(
     fun openAlwaysOnDialog() {
         _uiState.update {
             it.copy(showAlwaysOnDialog = true, systemVpn = wireGuard.systemVpnState(), error = null)
+        }
+    }
+
+    fun setBlockIpv6(enabled: Boolean) {
+        viewModelScope.launch {
+            store.setBlockIpv6(enabled)
+                .onSuccess { settings ->
+                    val connected = _uiState.value.activeProfile != null
+                    val label = if (settings.blockIpv6) "IPv6 blocked" else "IPv6 allowed"
+                    _uiState.update {
+                        it.copy(
+                            blockIpv6 = settings.blockIpv6,
+                            statusNote = if (connected) "$label — reconnect to apply" else label,
+                            error = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(error = err.message ?: "Could not save IPv6 setting") }
+                }
         }
     }
 
@@ -382,9 +404,19 @@ class VpnViewModel(
         }
     }
 
-    private suspend fun refreshReadout(profile: VpnProfile, globalDns: String?, settleRetry: Boolean) {
+    private suspend fun refreshReadout(
+        profile: VpnProfile,
+        globalDns: String?,
+        blockIpv6: Boolean,
+        settleRetry: Boolean,
+    ) {
         val (rx, tx) = wireGuard.statistics(profile.tunnelName)
-        val effectiveDns = profile.effectiveDns(globalDns)
+        val rawDns = profile.effectiveDns(globalDns)
+        val effectiveDns = if (blockIpv6) {
+            rawDns.split(',').map { it.trim() }.filter { it.isNotEmpty() && !it.contains(':') }.joinToString(", ")
+        } else {
+            rawDns
+        }
         val dnsLabel = when {
             !profile.dnsOverride.isNullOrBlank() -> DnsPresets.displayName(profile.dnsOverride)
             !globalDns.isNullOrBlank() -> DnsPresets.displayName(globalDns)
@@ -403,6 +435,7 @@ class VpnViewModel(
                     rxBytes = rx,
                     txBytes = tx,
                     connectedSinceMillis = since,
+                    ipv6Blocked = blockIpv6,
                 ),
             )
         }
@@ -423,6 +456,7 @@ class VpnViewModel(
                     rxBytes = rx,
                     txBytes = tx,
                     connectedSinceMillis = since,
+                    ipv6Blocked = blockIpv6,
                 ),
             )
         }

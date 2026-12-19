@@ -247,6 +247,7 @@ internal fun HeroCard(
                     ) {
                         HeroMetaCell("Tunnel", readout.tunnelIp.ifEmpty { "—" })
                         HeroMetaCell("MTU", readout.mtu?.toString() ?: "Auto")
+                        HeroMetaCell("IPv6", if (readout.ipv6Blocked) "Blocked" else "On")
                         HeroMetaCell(
                             label = "Session",
                             value = ProfileNaming.formatDuration(
@@ -341,25 +342,25 @@ private fun IpDiffBlock(
                 Spacer(Modifier.height(2.dp))
                 val after = readout.publicEndpoint?.ip ?: "Checking…"
                 val before = readout.baselineEndpoint?.ip
+                Text(
+                    text = after,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (readout.ipChanged) accent else VpnColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (before != null && readout.ipChanged) {
                     Text(
-                        text = "$before → $after",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else {
-                    Text(
-                        text = after,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VpnColors.Text,
+                        text = "was $before",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VpnColors.Faint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             if (readout.ipChanged) {
+                Spacer(Modifier.width(VpnSpacing.Sm))
                 Surface(
                     color = accentDeep,
                     shape = RoundedCornerShape(6.dp),

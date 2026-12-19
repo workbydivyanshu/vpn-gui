@@ -17,6 +17,7 @@ data class VpnUiState(
     val statusNote: String? = null,
     val editingProfile: VpnProfile? = null,
     val globalDns: String? = null,
+    val blockIpv6: Boolean = true,
     val excludedPackages: Set<String> = emptySet(),
     val lastActiveStorageId: String? = null,
     val systemVpn: SystemVpnState = SystemVpnState(),

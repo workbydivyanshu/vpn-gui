@@ -27,6 +27,7 @@ data class AppSettings(
     val globalDns: String? = null,
     val excludedPackages: Set<String> = emptySet(),
     val lastActiveStorageId: String? = null,
+    val blockIpv6: Boolean = true,
 )
 
 data class InstalledApp(
@@ -55,6 +56,7 @@ data class TunnelReadout(
     val rxBytes: Long,
     val txBytes: Long,
     val connectedSinceMillis: Long,
+    val ipv6Blocked: Boolean = true,
 ) {
     val ipChanged: Boolean
         get() {

@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
                     onSelectGlobalDns = viewModel::saveGlobalDns,
                     onAlwaysOnClick = viewModel::openAlwaysOnDialog,
                     onDismissAlwaysOnDialog = viewModel::dismissAlwaysOnDialog,
+                    onToggleBlockIpv6 = viewModel::setBlockIpv6,
                     onOpenVpnSettings = {
                         viewModel.dismissAlwaysOnDialog()
                         try {

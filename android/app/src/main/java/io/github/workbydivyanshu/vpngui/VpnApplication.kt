@@ -36,6 +36,6 @@ class VpnApplication : Application() {
             ?.let { id -> profiles.firstOrNull { it.storageId == id } }
             ?: profiles.first()
         val raw = profileStore.readConfig(target.storageId).getOrNull() ?: return
-        wireGuard.connect(target, raw, settings.globalDns, settings.excludedPackages) {}
+        wireGuard.connect(target, raw, settings.globalDns, settings.excludedPackages, settings.blockIpv6) {}
     }
 }
