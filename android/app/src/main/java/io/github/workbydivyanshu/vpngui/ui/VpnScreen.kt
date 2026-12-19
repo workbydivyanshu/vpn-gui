@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.workbydivyanshu.vpngui.data.InstalledAppsProvider
 import io.github.workbydivyanshu.vpngui.domain.ConnectionPhase
+import io.github.workbydivyanshu.vpngui.domain.CountryGrouping
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
 import io.github.workbydivyanshu.vpngui.ui.theme.CountryPalettes
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnColors
@@ -55,7 +58,12 @@ fun VpnScreen(
     onAlwaysOnClick: () -> Unit,
     onDismissAlwaysOnDialog: () -> Unit,
     onToggleBlockIpv6: (Boolean) -> Unit,
+    onToggleAutoFallback: (Boolean) -> Unit,
+    onRunLeakCheck: () -> Unit,
     onOpenVpnSettings: () -> Unit,
+    onPingClick: () -> Unit,
+    onOpenCountry: (String) -> Unit,
+    onDismissCountrySheet: () -> Unit,
     onExcludedClick: () -> Unit,
     onDismissExcludedDialog: () -> Unit,
     onSaveExcludedApps: (Set<String>) -> Unit,
@@ -145,6 +153,7 @@ fun VpnScreen(
                         globalDns = state.globalDns,
                         systemVpn = state.systemVpn,
                         blockIpv6 = state.blockIpv6,
+                        privateDnsWarning = state.systemDns.isPrivateDnsOverriding,
                         excludedCount = state.excludedPackages.size,
                         accent = accent,
                         onDnsClick = onDnsClick,
@@ -211,33 +220,44 @@ fun VpnScreen(
                         SpecsStrip()
                     }
                 } else {
+                    val groups = CountryGrouping.groupByCountry(state.profiles)
                     item(key = "section_label") {
-                        Text(
-                            text = "Locations · ${state.profiles.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VpnColors.Faint,
-                            modifier = Modifier.padding(top = VpnSpacing.Xs),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = VpnSpacing.Xs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Countries · ${groups.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VpnColors.Faint,
+                            )
+                            TextButton(
+                                onClick = onPingClick,
+                                enabled = !state.pinging,
+                            ) {
+                                Text(
+                                    text = if (state.pinging) "Pinging…" else "Ping",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                )
+                            }
+                        }
                     }
                     items(
-                        items = state.profiles,
-                        key = { it.storageId },
-                    ) { profile ->
-                        val isActive = state.activeProfile?.storageId == profile.storageId
-                        val isTransitioning = when (val phase = state.phase) {
-                            is ConnectionPhase.Connecting -> phase.storageId == profile.storageId
-                            is ConnectionPhase.Disconnecting -> phase.storageId == profile.storageId
-                            ConnectionPhase.Idle, is ConnectionPhase.Connected -> false
-                        }
-                        ProfileCard(
-                            profile = profile,
-                            isActive = isActive,
-                            hasAnyActive = state.activeProfile != null,
+                        items = groups,
+                        key = { "country_${it.code}" },
+                    ) { group ->
+                        CountryGroupCard(
+                            group = group,
+                            activeProfile = state.activeProfile,
+                            latenciesMs = state.latenciesMs,
                             busy = state.busy,
-                            isTransitioning = isTransitioning,
-                            onConnect = { onConnectClick(profile) },
+                            onOpenCountry = { onOpenCountry(group.code) },
+                            onQuickConnect = onConnectClick,
                             onDisconnect = onDisconnectClick,
-                            onEdit = { onEditClick(profile) },
                         )
                     }
                 }
@@ -266,9 +286,15 @@ fun VpnScreen(
     if (state.showAlwaysOnDialog) {
         AlwaysOnDialog(
             systemVpn = state.systemVpn,
+            systemDns = state.systemDns,
             blockIpv6 = state.blockIpv6,
+            autoFallback = state.autoFallback,
+            leakReport = state.leakReport,
+            runningLeakCheck = state.runningLeakCheck,
             accent = accent,
             onToggleBlockIpv6 = onToggleBlockIpv6,
+            onToggleAutoFallback = onToggleAutoFallback,
+            onRunLeakCheck = onRunLeakCheck,
             onDismiss = onDismissAlwaysOnDialog,
             onOpenVpnSettings = onOpenVpnSettings,
         )
@@ -286,5 +312,19 @@ fun VpnScreen(
             onDismiss = onDismissExcludedDialog,
             onSave = onSaveExcludedApps,
         )
+    }
+
+    state.selectedCountryCode?.let { code ->
+        val group = CountryGrouping.groupByCountry(state.profiles).firstOrNull { it.code == code }
+        if (group != null) {
+            CountryServersSheet(
+                group = group,
+                state = state,
+                onDismiss = onDismissCountrySheet,
+                onConnect = onConnectClick,
+                onDisconnect = onDisconnectClick,
+                onEdit = onEditClick,
+            )
+        }
     }
 }

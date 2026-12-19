@@ -10,9 +10,9 @@ val VpnTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.6).sp,
+        fontSize = 27.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.5).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,

@@ -32,107 +32,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.workbydivyanshu.vpngui.R
-import io.github.workbydivyanshu.vpngui.domain.DnsPresets
-import io.github.workbydivyanshu.vpngui.domain.SystemVpnState
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnColors
 import io.github.workbydivyanshu.vpngui.ui.theme.VpnSpacing
-
-@Composable
-internal fun QuickControlRow(
-    globalDns: String?,
-    systemVpn: SystemVpnState,
-    blockIpv6: Boolean,
-    excludedCount: Int,
-    accent: Color,
-    onDnsClick: () -> Unit,
-    onKillSwitchClick: () -> Unit,
-    onSplitTunnelClick: () -> Unit,
-) {
-    val dnsValue = if (globalDns.isNullOrBlank()) "Default" else DnsPresets.displayName(globalDns)
-    val dnsHighlighted = !globalDns.isNullOrBlank()
-    val killValue = when {
-        systemVpn.known && systemVpn.lockdown -> "Locked"
-        systemVpn.known && systemVpn.alwaysOn -> "Always-on"
-        blockIpv6 -> "IPv6 off"
-        else -> "Setup"
-    }
-    val killHighlighted = blockIpv6 || (systemVpn.known && (systemVpn.lockdown || systemVpn.alwaysOn))
-    val splitValue = if (excludedCount == 0) "All apps" else "$excludedCount excl."
-    val splitHighlighted = excludedCount > 0
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(VpnSpacing.Sm),
-    ) {
-        QuickTile(
-            label = "DNS",
-            value = dnsValue,
-            highlighted = dnsHighlighted,
-            accent = accent,
-            onClick = onDnsClick,
-            modifier = Modifier.weight(1f),
-        )
-        QuickTile(
-            label = "Privacy",
-            value = killValue,
-            highlighted = killHighlighted,
-            accent = accent,
-            onClick = onKillSwitchClick,
-            modifier = Modifier.weight(1f),
-        )
-        QuickTile(
-            label = "Split tunnel",
-            value = splitValue,
-            highlighted = splitHighlighted,
-            accent = accent,
-            onClick = onSplitTunnelClick,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun QuickTile(
-    label: String,
-    value: String,
-    highlighted: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = Color(0xCC161A18),
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (highlighted) accent.copy(alpha = 0.45f) else VpnColors.Hairline,
-        ),
-        modifier = modifier.clickable(onClick = onClick),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = VpnSpacing.Md, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = VpnColors.Faint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (highlighted) accent else VpnColors.Text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 @Composable
 internal fun EmptyProfilesCard(accent: Color, onImportClick: () -> Unit) {
@@ -152,23 +55,10 @@ internal fun EmptyProfilesCard(accent: Color, onImportClick: () -> Unit) {
                 val strokeWidth = 3.dp.toPx()
                 val radius = (size.minDimension - strokeWidth) / 2f
                 val center = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(
-                    color = accent,
-                    radius = radius,
-                    center = center,
-                    style = Stroke(width = strokeWidth),
-                )
-                drawCircle(
-                    color = accent,
-                    radius = size.minDimension * 0.14f,
-                    center = center,
-                )
+                drawCircle(color = accent, radius = radius, center = center, style = Stroke(width = strokeWidth))
+                drawCircle(color = accent, radius = size.minDimension * 0.14f, center = center)
             }
-            Text(
-                text = "No WireGuard profiles yet",
-                style = MaterialTheme.typography.titleMedium,
-                color = VpnColors.Text,
-            )
+            Text("No WireGuard profiles yet", style = MaterialTheme.typography.titleMedium, color = VpnColors.Text)
             Text(
                 text = "Import one or more provider .conf files. They are encrypted on this device with Android Keystore and never leave it.",
                 style = MaterialTheme.typography.bodySmall,
@@ -177,20 +67,13 @@ internal fun EmptyProfilesCard(accent: Color, onImportClick: () -> Unit) {
             Spacer(Modifier.height(VpnSpacing.Xs))
             Button(
                 onClick = onImportClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VpnColors.Text,
-                    contentColor = VpnColors.Bg,
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = VpnColors.Text, contentColor = VpnColors.Bg),
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_add),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
+                Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(VpnSpacing.Sm))
                 Text("Import .conf", style = MaterialTheme.typography.labelLarge)
             }
@@ -220,10 +103,7 @@ internal fun SpecsStrip() {
 
 @Composable
 private fun SpecRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = VpnColors.Faint)
         Text(value, style = MaterialTheme.typography.labelSmall, color = VpnColors.Dim)
     }
@@ -260,21 +140,14 @@ internal fun BannerCard(
             if (actionLabel != null && onAction != null) {
                 Button(
                     onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VpnColors.Text,
-                        contentColor = VpnColors.Bg,
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = VpnColors.Text, contentColor = VpnColors.Bg),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     shape = MaterialTheme.shapes.small,
                 ) {
                     Text(actionLabel, style = MaterialTheme.typography.labelSmall)
                 }
             } else {
-                Text(
-                    text = "Dismiss",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = foreground.copy(alpha = 0.8f),
-                )
+                Text("Dismiss", style = MaterialTheme.typography.labelSmall, color = foreground.copy(alpha = 0.8f))
             }
         }
     }
@@ -301,20 +174,13 @@ internal fun BottomActionBar(
                 Button(
                     onClick = onImportClick,
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VpnColors.BtnTonal,
-                        contentColor = VpnColors.Text,
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = VpnColors.BtnTonal, contentColor = VpnColors.Text),
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_add),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(VpnSpacing.Sm))
                     Text("Import config", style = MaterialTheme.typography.labelLarge)
                 }
@@ -329,19 +195,12 @@ internal fun BottomActionBar(
             Button(
                 onClick = onRefreshClick,
                 enabled = !busy,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VpnColors.BtnTonal,
-                    contentColor = VpnColors.Text,
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = VpnColors.BtnTonal, contentColor = VpnColors.Text),
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.height(48.dp),
                 contentPadding = PaddingValues(horizontal = VpnSpacing.Lg),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_refresh),
-                    contentDescription = "Refresh",
-                    modifier = Modifier.size(18.dp),
-                )
+                Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = "Refresh", modifier = Modifier.size(18.dp))
             }
         }
     }

@@ -7,8 +7,8 @@ import kotlinx.coroutines.withContext
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-class GeoIpClient {
-    suspend fun fetch(): PublicEndpoint? = withContext(Dispatchers.IO) {
+class GeoIpClient : EndpointLookup {
+    override suspend fun fetch(): PublicEndpoint? = withContext(Dispatchers.IO) {
         var conn: HttpsURLConnection? = null
         try {
             conn = (URL(ENDPOINT).openConnection() as HttpsURLConnection).apply {

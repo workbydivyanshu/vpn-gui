@@ -16,16 +16,16 @@ import java.util.UUID
 class ProfileStore(
     context: Context,
     private val crypto: KeystoreCrypto = KeystoreCrypto(),
-) {
+) : ProfileRepository {
     private val dir = File(context.noBackupFilesDir, "profiles").apply { mkdirs() }
     private val indexFile = File(dir, "index.json")
     private val settingsFile = File(dir, "settings.json")
 
-    suspend fun getSettings(): AppSettings = withContext(Dispatchers.IO) {
+    override suspend fun getSettings(): AppSettings = withContext(Dispatchers.IO) {
         readSettings()
     }
 
-    suspend fun setGlobalDns(servers: String?): Result<AppSettings> = withContext(Dispatchers.IO) {
+    override suspend fun setGlobalDns(servers: String?): Result<AppSettings> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = servers?.let(DnsPresets::normalizeDnsList)?.takeIf { it.isNotEmpty() }
             if (normalized != null) {
@@ -39,7 +39,7 @@ class ProfileStore(
         }
     }
 
-    suspend fun setExcludedPackages(packages: Set<String>): Result<AppSettings> =
+    override suspend fun setExcludedPackages(packages: Set<String>): Result<AppSettings> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -49,15 +49,23 @@ class ProfileStore(
             }
         }
 
-    suspend fun setLastActiveStorageId(storageId: String?): AppSettings = withContext(Dispatchers.IO) {
+    override suspend fun setLastActiveStorageId(storageId: String?): AppSettings = withContext(Dispatchers.IO) {
         val next = readSettings().copy(lastActiveStorageId = storageId)
         writeSettings(next)
         next
     }
 
-    suspend fun setBlockIpv6(enabled: Boolean): Result<AppSettings> = withContext(Dispatchers.IO) {
+    override suspend fun setBlockIpv6(enabled: Boolean): Result<AppSettings> = withContext(Dispatchers.IO) {
         runCatching {
             val next = readSettings().copy(blockIpv6 = enabled)
+            writeSettings(next)
+            next
+        }
+    }
+
+    override suspend fun setAutoFallback(enabled: Boolean): Result<AppSettings> = withContext(Dispatchers.IO) {
+        runCatching {
+            val next = readSettings().copy(autoFallback = enabled)
             writeSettings(next)
             next
         }
@@ -70,6 +78,7 @@ class ProfileStore(
             val dns = if (o.isNull("globalDns")) null else o.optString("globalDns").takeIf { it.isNotBlank() }
             val last = if (o.isNull("lastActiveStorageId")) null else o.optString("lastActiveStorageId").takeIf { it.isNotBlank() }
             val blockIpv6 = o.optBoolean("blockIpv6", true)
+            val autoFallback = o.optBoolean("autoFallback", false)
             val excluded = buildSet {
                 val arr = o.optJSONArray("excludedPackages")
                 if (arr != null) {
@@ -84,6 +93,7 @@ class ProfileStore(
                 excludedPackages = excluded,
                 lastActiveStorageId = last,
                 blockIpv6 = blockIpv6,
+                autoFallback = autoFallback,
             )
         }.getOrElse { AppSettings() }
     }
@@ -96,15 +106,16 @@ class ProfileStore(
             put("excludedPackages", excludedArr)
             put("lastActiveStorageId", settings.lastActiveStorageId ?: JSONObject.NULL)
             put("blockIpv6", settings.blockIpv6)
+            put("autoFallback", settings.autoFallback)
         }
         writeAtomic(settingsFile, obj.toString().toByteArray(StandardCharsets.UTF_8))
     }
 
-    suspend fun list(): List<VpnProfile> = withContext(Dispatchers.IO) {
+    override suspend fun list(): List<VpnProfile> = withContext(Dispatchers.IO) {
         readIndex()
     }
 
-    suspend fun importConfig(displayName: String, rawConfig: String): Result<VpnProfile> =
+    override suspend fun importConfig(displayName: String, rawConfig: String): Result<VpnProfile> =
         withContext(Dispatchers.IO) {
             runCatching {
                 require(ProfileNaming.isValidWireGuardConfig(rawConfig)) {
@@ -133,7 +144,7 @@ class ProfileStore(
             }
         }
 
-    suspend fun readConfig(storageId: String): Result<String> = withContext(Dispatchers.IO) {
+    override suspend fun readConfig(storageId: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val file = blobFile(storageId)
             require(file.exists()) { "Profile config file missing" }
@@ -141,11 +152,11 @@ class ProfileStore(
         }
     }
 
-    suspend fun updateProfile(
+    override suspend fun updateProfile(
         storageId: String,
         newLabel: String,
         newMtuOverride: Int?,
-        newDnsOverride: String? = null,
+        newDnsOverride: String?,
     ): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanLabel = newLabel.trim()
@@ -175,7 +186,7 @@ class ProfileStore(
         }
     }
 
-    suspend fun delete(storageId: String): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
+    override suspend fun delete(storageId: String): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
         runCatching {
             val updated = readIndex().filterNot { it.storageId == storageId }
             val file = blobFile(storageId)
@@ -193,12 +204,13 @@ class ProfileStore(
         val out = ArrayList<VpnProfile>(array.length())
         for (i in 0 until array.length()) {
             val o = array.getJSONObject(i)
+            val id = o.getString("id")
             out.add(
                 VpnProfile(
                     storageId = o.getString("storageId"),
-                    id = o.getString("id"),
+                    id = id,
                     label = o.getString("label"),
-                    country = o.optString("country", ""),
+                    country = o.optString("country", "").ifBlank { ProfileNaming.countryFor(id) },
                     tunnelName = o.getString("tunnelName"),
                     address = o.optString("address", ""),
                     dns = o.optString("dns", ""),

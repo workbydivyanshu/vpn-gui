@@ -28,6 +28,7 @@ data class AppSettings(
     val excludedPackages: Set<String> = emptySet(),
     val lastActiveStorageId: String? = null,
     val blockIpv6: Boolean = true,
+    val autoFallback: Boolean = false,
 )
 
 data class InstalledApp(
@@ -41,10 +42,52 @@ data class SystemVpnState(
     val known: Boolean = false,
 )
 
+data class SystemDnsStatus(
+    val activeDns: List<String> = emptyList(),
+    val privateDnsActive: Boolean = false,
+    val privateDnsHost: String? = null,
+    val privateDnsMode: String? = null,
+) {
+    val isPrivateDnsOverriding: Boolean
+        get() = privateDnsActive || privateDnsMode.equals("hostname", ignoreCase = true)
+}
+
 data class PublicEndpoint(
     val ip: String,
     val country: String,
 )
+
+data class EndpointTarget(
+    val host: String,
+    val port: Int,
+)
+
+data class TunnelStats(
+    val rxBytes: Long = 0L,
+    val txBytes: Long = 0L,
+    val latestHandshakeMillis: Long = 0L,
+)
+
+enum class CheckStatus {
+    PASS,
+    WARN,
+    FAIL,
+    SKIP,
+}
+
+data class LeakCheckItem(
+    val name: String,
+    val detail: String,
+    val status: CheckStatus,
+)
+
+data class LeakReport(
+    val items: List<LeakCheckItem>,
+    val checkedAtMillis: Long,
+) {
+    val hasFail: Boolean get() = items.any { it.status == CheckStatus.FAIL }
+    val hasWarn: Boolean get() = items.any { it.status == CheckStatus.WARN }
+}
 
 data class TunnelReadout(
     val tunnelIp: String,
@@ -56,7 +99,9 @@ data class TunnelReadout(
     val rxBytes: Long,
     val txBytes: Long,
     val connectedSinceMillis: Long,
+    val latestHandshakeMillis: Long = 0L,
     val ipv6Blocked: Boolean = true,
+    val fullTunnelRoutes: Boolean = true,
 ) {
     val ipChanged: Boolean
         get() {

@@ -7,6 +7,7 @@ import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import io.github.workbydivyanshu.vpngui.domain.ProfileNaming
 import io.github.workbydivyanshu.vpngui.domain.SystemVpnState
+import io.github.workbydivyanshu.vpngui.domain.TunnelStats
 import io.github.workbydivyanshu.vpngui.domain.VpnProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,15 +24,15 @@ private class NamedTunnel(
     }
 }
 
-class WireGuardController(private val context: Context) {
+class WireGuardController(private val context: Context) : TunnelGateway {
     private val backend = GoBackend(context.applicationContext)
     private val tunnels = HashMap<String, NamedTunnel>()
 
-    fun prepareIntent(): Intent? = GoBackend.VpnService.prepare(context)
+    override fun prepareIntent(): Intent? = GoBackend.VpnService.prepare(context)
 
-    fun runningTunnelNames(): Set<String> = backend.runningTunnelNames
+    override fun runningTunnelNames(): Set<String> = backend.runningTunnelNames
 
-    fun systemVpnState(): SystemVpnState {
+    override fun systemVpnState(): SystemVpnState {
         return try {
             SystemVpnState(
                 alwaysOn = backend.isAlwaysOn,
@@ -43,7 +44,7 @@ class WireGuardController(private val context: Context) {
         }
     }
 
-    suspend fun connect(
+    override suspend fun connect(
         profile: VpnProfile,
         rawConfig: String,
         globalDns: String?,
@@ -68,7 +69,7 @@ class WireGuardController(private val context: Context) {
         }
     }
 
-    suspend fun disconnect(tunnelName: String, onState: (Tunnel.State) -> Unit): Result<Unit> =
+    override suspend fun disconnect(tunnelName: String, onState: (Tunnel.State) -> Unit): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val tunnel = tunnels.getOrPut(tunnelName) {
@@ -79,13 +80,20 @@ class WireGuardController(private val context: Context) {
             }
         }
 
-    fun statistics(tunnelName: String): Pair<Long, Long> {
-        val tunnel = tunnels[tunnelName] ?: return 0L to 0L
+    override fun statistics(tunnelName: String): TunnelStats {
+        val tunnel = tunnels[tunnelName] ?: return TunnelStats()
         return try {
             val stats = backend.getStatistics(tunnel)
-            stats.totalRx() to stats.totalTx()
+            val latestHandshake = stats.peers()
+                .mapNotNull { stats.peer(it)?.latestHandshakeEpochMillis() }
+                .maxOrNull() ?: 0L
+            TunnelStats(
+                rxBytes = stats.totalRx(),
+                txBytes = stats.totalTx(),
+                latestHandshakeMillis = latestHandshake,
+            )
         } catch (_: Exception) {
-            0L to 0L
+            TunnelStats()
         }
     }
 }

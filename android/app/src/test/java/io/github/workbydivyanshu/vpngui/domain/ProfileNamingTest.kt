@@ -18,6 +18,7 @@ class ProfileNamingTest {
     fun genericCountryAndLabelMapping() {
         assertEquals("Germany", ProfileNaming.countryFor("de7"))
         assertEquals("Germany 7", ProfileNaming.labelFor("de7"))
+        assertEquals("Switzerland", ProfileNaming.countryFor("wgch9"))
         assertEquals("Netherlands", ProfileNaming.countryFor("vpn-nl-free-4"))
         assertEquals("Netherlands 4", ProfileNaming.labelFor("vpn-nl-free-4"))
         assertEquals("", ProfileNaming.countryFor("office-gw"))
@@ -100,6 +101,8 @@ class ProfileNamingTest {
         assertEquals("Quad9", DnsPresets.displayName("9.9.9.9, 149.112.112.112"))
         assertEquals("Custom", DnsPresets.displayName("192.0.2.53"))
         assertEquals("Config default", DnsPresets.displayName(null))
+        assertEquals("AdGuard", DnsPresets.shortDisplayName("94.140.14.14, 94.140.15.15"))
+        assertEquals("Default", DnsPresets.shortDisplayName(null))
     }
 
     @Test
@@ -161,5 +164,42 @@ class ProfileNamingTest {
         assertEquals(1, Regex("::/0").findAll(idempotent).count())
 
         assertEquals(dual, ProfileNaming.applyBlockIpv6(dual, false))
+    }
+
+    @Test
+    fun endpointFallbackRoutesAndHandshakeHelpers() {
+        val sample = "[Interface]\nAddress = 192.0.2.2/32\n[Peer]\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = 198.51.100.10:51820"
+        assertEquals(EndpointTarget("198.51.100.10", 51820), ProfileNaming.extractEndpoint(sample))
+        val v6Ep = "[Peer]\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 0.0.0.0/0"
+        assertEquals(EndpointTarget("2001:db8::1", 51820), ProfileNaming.extractEndpoint(v6Ep))
+        assertTrue(ProfileNaming.hasFullTunnelRoutes(sample))
+        assertFalse(ProfileNaming.hasFullTunnelRoutes(v6Ep))
+
+        assertEquals("waiting", ProfileNaming.formatHandshakeAge(0L, 10_000L))
+        assertEquals("12s ago", ProfileNaming.formatHandshakeAge(10_000L, 22_000L))
+        assertEquals("stale · 4m ago", ProfileNaming.formatHandshakeAge(0L + 1L, 240_001L))
+        assertTrue(ProfileNaming.isHandshakeStale(1_000L, 200_000L))
+        assertFalse(ProfileNaming.isHandshakeStale(100_000L, 150_000L))
+
+        val p1 = VpnProfile("s1", "ch1", "CH 1", "Switzerland", "ch1", "", "", null, null)
+        val p2 = VpnProfile("s2", "ro2", "RO 2", "Romania", "ro2", "", "", null, null)
+        assertEquals("s2", ProfileNaming.nextFallbackProfile(listOf(p1, p2), "s1")?.storageId)
+        assertEquals("s1", ProfileNaming.nextFallbackProfile(listOf(p1, p2), "s2")?.storageId)
+        assertNull(ProfileNaming.nextFallbackProfile(listOf(p1), "s1"))
+    }
+
+    @Test
+    fun countryGroupingAndFastestSelection() {
+        val ch1 = VpnProfile("s1", "ch1", "Switzerland 1", "Switzerland", "ch1", "", "", null, null)
+        val ch2 = VpnProfile("s2", "ch2", "Switzerland 2", "Switzerland", "ch2", "", "", null, null)
+        val ro1 = VpnProfile("s3", "ro1", "Romania 1", "Romania", "ro1", "", "", null, null)
+        val groups = CountryGrouping.groupByCountry(listOf(ch1, ro1, ch2))
+        assertEquals(listOf("RO", "CH"), groups.map { it.code })
+        val chGroup = groups.first { it.code == "CH" }
+        assertEquals(2, chGroup.profiles.size)
+        val lats = mapOf("s1" to 120, "s2" to 42)
+        assertEquals(42, CountryGrouping.bestLatencyMs(chGroup, lats))
+        assertEquals("s2", CountryGrouping.fastestProfile(chGroup, lats).storageId)
+        assertEquals("s1", CountryGrouping.fastestProfile(chGroup, mapOf("s1" to null, "s2" to null)).storageId)
     }
 }

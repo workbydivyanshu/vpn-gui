@@ -40,6 +40,8 @@ internal fun ProfileCard(
     hasAnyActive: Boolean,
     busy: Boolean,
     isTransitioning: Boolean,
+    latencyMs: Int?,
+    hasLatencyResult: Boolean,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onEdit: () -> Unit,
@@ -53,6 +55,9 @@ internal fun ProfileCard(
     }
     val metaParts = buildList {
         add(profile.tunnelName)
+        if (hasLatencyResult) {
+            add(latencyMs?.let { "$it ms" } ?: "timeout")
+        }
         profile.effectiveMtu?.let { add("MTU $it") }
         profile.dnsOverride?.takeIf { it.isNotBlank() }?.let { add("DNS") }
     }
@@ -94,13 +99,38 @@ internal fun ProfileCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = metaParts.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isActive) countryPalette.accent.copy(alpha = 0.85f) else VpnColors.Dim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = buildList {
+                            add(profile.tunnelName)
+                            profile.effectiveMtu?.let { add("MTU $it") }
+                            profile.dnsOverride?.takeIf { it.isNotBlank() }?.let { add("DNS") }
+                        }.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isActive) countryPalette.accent.copy(alpha = 0.85f) else VpnColors.Dim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (hasLatencyResult) {
+                        val rttColor = when {
+                            latencyMs == null -> VpnColors.Faint
+                            latencyMs < 60 -> Color(0xFF3DDC97)
+                            latencyMs < 150 -> Color(0xFFE5B14A)
+                            else -> VpnColors.Error
+                        }
+                        Text(
+                            text = latencyMs?.let { "$it ms" } ?: "—",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = rttColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.width(VpnSpacing.Sm))
             if (isTransitioning) {

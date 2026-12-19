@@ -56,6 +56,16 @@ object DnsPresets {
         return ALL.firstOrNull { normalizeDnsList(it.servers) == normalized }
     }
 
+    fun shortDisplayName(servers: String?): String {
+        val full = displayName(servers)
+        return when (full) {
+            "Config default" -> "Default"
+            "AdGuard DNS" -> "AdGuard"
+            "Mullvad DNS" -> "Mullvad"
+            else -> full
+        }
+    }
+
     fun displayName(servers: String?): String {
         val trimmed = servers?.trim().orEmpty()
         if (trimmed.isEmpty()) return "Config default"

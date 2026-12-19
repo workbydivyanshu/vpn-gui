@@ -34,6 +34,10 @@ object ProfileNaming {
         val lower = id.lowercase(Locale.ROOT)
         val head = lower.takeWhile { it in 'a'..'z' }
         COUNTRY_PREFIXES.firstOrNull { it.first == head }?.let { return it.second }
+        if (head.startsWith("wg") && head.length == 4) {
+            val suffix = head.substring(2)
+            COUNTRY_PREFIXES.firstOrNull { it.first == suffix }?.let { return it.second }
+        }
         val segment = lower.split('-', '_', ' ').getOrNull(1)
         if (segment != null) {
             COUNTRY_PREFIXES.firstOrNull { it.first == segment }?.let { return it.second }
@@ -307,5 +311,87 @@ object ProfileNaming {
         } else {
             String.format(Locale.US, "%02d:%02d", minutes, seconds)
         }
+    }
+
+    const val HANDSHAKE_STALE_MS: Long = 180_000L
+
+    fun formatHandshakeAge(latestHandshakeMillis: Long, nowMillis: Long): String {
+        if (latestHandshakeMillis <= 0L) return "waiting"
+        val ageMs = (nowMillis - latestHandshakeMillis).coerceAtLeast(0L)
+        val seconds = ageMs / 1000L
+        val text = when {
+            seconds < 60L -> "${seconds}s ago"
+            seconds < 3600L -> "${seconds / 60L}m ago"
+            else -> "${seconds / 3600L}h ago"
+        }
+        return if (ageMs >= HANDSHAKE_STALE_MS) "stale · $text" else text
+    }
+
+    fun isHandshakeStale(latestHandshakeMillis: Long, nowMillis: Long): Boolean {
+        return latestHandshakeMillis > 0L && (nowMillis - latestHandshakeMillis) >= HANDSHAKE_STALE_MS
+    }
+
+    fun nextFallbackProfile(profiles: List<VpnProfile>, failedStorageId: String): VpnProfile? {
+        if (profiles.size <= 1) return null
+        val idx = profiles.indexOfFirst { it.storageId == failedStorageId }
+        val nextIdx = if (idx < 0) 0 else (idx + 1) % profiles.size
+        return profiles[nextIdx].takeIf { it.storageId != failedStorageId }
+    }
+
+    fun extractEndpoint(rawConfig: String): EndpointTarget? {
+        var inPeer = false
+        for (rawLine in rawConfig.lineSequence()) {
+            val line = rawLine.substringBefore('#').trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith('[') && line.endsWith(']')) {
+                inPeer = line.equals("[Peer]", ignoreCase = true)
+                continue
+            }
+            if (!inPeer) continue
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val key = line.substring(0, eq).trim()
+            if (!key.equals("Endpoint", ignoreCase = true)) continue
+            val value = line.substring(eq + 1).trim()
+            return parseEndpointValue(value)
+        }
+        return null
+    }
+
+    private fun parseEndpointValue(value: String): EndpointTarget? {
+        if (value.startsWith('[')) {
+            val close = value.indexOf(']')
+            if (close <= 1 || close + 2 >= value.length || value[close + 1] != ':') return null
+            val host = value.substring(1, close).trim()
+            val port = value.substring(close + 2).trim().toIntOrNull() ?: return null
+            return if (host.isNotEmpty() && port in 1..65535) EndpointTarget(host, port) else null
+        }
+        val colon = value.lastIndexOf(':')
+        if (colon <= 0 || colon + 1 >= value.length) return null
+        val host = value.substring(0, colon).trim()
+        val port = value.substring(colon + 1).trim().toIntOrNull() ?: return null
+        return if (host.isNotEmpty() && port in 1..65535) EndpointTarget(host, port) else null
+    }
+
+    fun hasFullTunnelRoutes(rawConfig: String): Boolean {
+        var inPeer = false
+        var hasV4 = false
+        var hasV6 = false
+        for (rawLine in rawConfig.lineSequence()) {
+            val line = rawLine.substringBefore('#').trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith('[') && line.endsWith(']')) {
+                inPeer = line.equals("[Peer]", ignoreCase = true)
+                continue
+            }
+            if (!inPeer) continue
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            if (!line.substring(0, eq).trim().equals("AllowedIPs", ignoreCase = true)) continue
+            val items = line.substring(eq + 1).split(',').map { it.trim() }
+            if ("0.0.0.0/0" in items) hasV4 = true
+            if ("::/0" in items) hasV6 = true
+        }
+        return hasV4 && hasV6
     }
 }

@@ -27,7 +27,14 @@ import java.nio.charset.StandardCharsets
 class MainActivity : ComponentActivity() {
     private val viewModel: VpnViewModel by viewModels {
         val app = application as VpnApplication
-        VpnViewModelFactory(app.profileStore, app.wireGuard, app.geoIp, app.installedApps)
+        VpnViewModelFactory(
+            app.profileStore,
+            app.wireGuard,
+            app.geoIp,
+            app.installedApps,
+            app.leakChecker,
+            app.latencyProber,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +95,8 @@ class MainActivity : ComponentActivity() {
                     onAlwaysOnClick = viewModel::openAlwaysOnDialog,
                     onDismissAlwaysOnDialog = viewModel::dismissAlwaysOnDialog,
                     onToggleBlockIpv6 = viewModel::setBlockIpv6,
+                    onToggleAutoFallback = viewModel::setAutoFallback,
+                    onRunLeakCheck = viewModel::runLeakCheck,
                     onOpenVpnSettings = {
                         viewModel.dismissAlwaysOnDialog()
                         try {
@@ -96,6 +105,9 @@ class MainActivity : ComponentActivity() {
                             viewModel.reportError("Could not open system VPN settings")
                         }
                     },
+                    onPingClick = viewModel::probeLatencies,
+                    onOpenCountry = viewModel::openCountrySheet,
+                    onDismissCountrySheet = viewModel::dismissCountrySheet,
                     onExcludedClick = viewModel::openExcludedDialog,
                     onDismissExcludedDialog = viewModel::dismissExcludedDialog,
                     onSaveExcludedApps = viewModel::saveExcludedApps,

@@ -10,10 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-class InstalledAppsProvider(private val context: Context) {
+class InstalledAppsProvider(private val context: Context) : AppListGateway {
     private val pm: PackageManager = context.packageManager
 
-    suspend fun listLaunchableApps(): List<InstalledApp> = withContext(Dispatchers.IO) {
+    override suspend fun listLaunchableApps(): List<InstalledApp> = withContext(Dispatchers.IO) {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))

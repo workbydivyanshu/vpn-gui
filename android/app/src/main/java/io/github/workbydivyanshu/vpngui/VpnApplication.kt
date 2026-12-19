@@ -4,6 +4,8 @@ import android.app.Application
 import com.wireguard.android.backend.GoBackend
 import io.github.workbydivyanshu.vpngui.data.GeoIpClient
 import io.github.workbydivyanshu.vpngui.data.InstalledAppsProvider
+import io.github.workbydivyanshu.vpngui.data.LatencyProber
+import io.github.workbydivyanshu.vpngui.data.LeakChecker
 import io.github.workbydivyanshu.vpngui.data.ProfileStore
 import io.github.workbydivyanshu.vpngui.data.WireGuardController
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +18,8 @@ class VpnApplication : Application() {
     val wireGuard: WireGuardController by lazy { WireGuardController(this) }
     val geoIp: GeoIpClient by lazy { GeoIpClient() }
     val installedApps: InstalledAppsProvider by lazy { InstalledAppsProvider(this) }
+    val leakChecker: LeakChecker by lazy { LeakChecker(this, geoIp) }
+    val latencyProber: LatencyProber by lazy { LatencyProber(profileStore) }
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
