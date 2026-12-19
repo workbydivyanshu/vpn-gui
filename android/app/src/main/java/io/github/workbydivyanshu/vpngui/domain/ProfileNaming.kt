@@ -1,0 +1,168 @@
+package io.github.workbydivyanshu.vpngui.domain
+
+import java.util.Locale
+
+object ProfileNaming {
+    private const val MAX_TUNNEL_NAME = 15
+    private val TUNNEL_NAME_REGEX = Regex("^[a-zA-Z0-9_=+.-]{1,15}$")
+    private val COUNTRY_PREFIXES: List<Pair<String, String>> = listOf(
+        "ch" to "Switzerland",
+        "ro" to "Romania",
+        "de" to "Germany",
+        "nl" to "Netherlands",
+        "fr" to "France",
+        "se" to "Sweden",
+        "is" to "Iceland",
+        "gb" to "United Kingdom",
+        "uk" to "United Kingdom",
+        "us" to "United States",
+        "jp" to "Japan",
+        "sg" to "Singapore",
+    )
+
+    fun stripConfExtension(fileName: String): String {
+        val base = fileName.substringAfterLast('/').substringAfterLast('\\').trim()
+        val stripped = if (base.lowercase(Locale.ROOT).endsWith(".conf")) {
+            base.dropLast(5)
+        } else {
+            base
+        }
+        return stripped.trim().ifEmpty { "tunnel" }
+    }
+
+    fun countryFor(id: String): String {
+        val lower = id.lowercase(Locale.ROOT)
+        val head = lower.takeWhile { it in 'a'..'z' }
+        COUNTRY_PREFIXES.firstOrNull { it.first == head }?.let { return it.second }
+        val segment = lower.split('-', '_', ' ').getOrNull(1)
+        if (segment != null) {
+            COUNTRY_PREFIXES.firstOrNull { it.first == segment }?.let { return it.second }
+        }
+        return ""
+    }
+
+    fun labelFor(id: String): String {
+        val country = countryFor(id)
+        val split = id.indexOfFirst { it.isDigit() }.let { if (it < 0) id.length else it }
+        val head = id.substring(0, split)
+        val tail = id.substring(split)
+        if (country.isNotEmpty() && tail.isNotEmpty() && head.length <= 3 && head.all { it in 'a'..'z' || it in 'A'..'Z' }) {
+            return "$country $tail"
+        }
+        if (head.isEmpty() || tail.isEmpty()) {
+            return id
+        }
+        return "${head.uppercase(Locale.ROOT)} $tail"
+    }
+
+    fun sanitizeTunnelName(id: String, existing: Set<String>): String {
+        val cleaned = id
+            .map { ch -> if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' || ch == '=' || ch == '+' || ch == '.' || ch == '-') ch else '-' }
+            .joinToString("")
+            .trim('-')
+            .ifEmpty { "wg" }
+        val base = cleaned.take(MAX_TUNNEL_NAME)
+        if (base !in existing && TUNNEL_NAME_REGEX.matches(base)) {
+            return base
+        }
+        var n = 1
+        while (true) {
+            val suffix = "-$n"
+            val candidate = base.take((MAX_TUNNEL_NAME - suffix.length).coerceAtLeast(1)) + suffix
+            if (candidate !in existing && TUNNEL_NAME_REGEX.matches(candidate)) {
+                return candidate
+            }
+            n += 1
+        }
+    }
+
+    fun parseConfigSummary(rawConfig: String): ConfigSummary {
+        var inInterface = false
+        var address = ""
+        var dns = ""
+        var mtu: Int? = null
+        for (rawLine in rawConfig.lineSequence()) {
+            val line = rawLine.substringBefore('#').trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith('[') && line.endsWith(']')) {
+                inInterface = line.equals("[Interface]", ignoreCase = true)
+                continue
+            }
+            if (!inInterface) continue
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val key = line.substring(0, eq).trim().lowercase(Locale.ROOT)
+            val value = line.substring(eq + 1).trim()
+            when (key) {
+                "address" -> if (address.isEmpty()) address = value.substringBefore(',').trim()
+                "dns" -> if (dns.isEmpty()) dns = value.substringBefore(',').trim()
+                "mtu" -> mtu = value.toIntOrNull()?.takeIf { it in 576..9000 }
+            }
+        }
+        return ConfigSummary(address = address, dns = dns, mtu = mtu)
+    }
+
+    fun applyMtuOverride(rawConfig: String, mtuOverride: Int?): String {
+        if (mtuOverride == null) return rawConfig
+        val validMtu = mtuOverride.coerceIn(576, 9000)
+        val lines = rawConfig.replace("\r\n", "\n").split('\n').toMutableList()
+        var interfaceStart = -1
+        var interfaceEnd = lines.size
+        var existingMtuIndex = -1
+        for (i in lines.indices) {
+            val trimmed = lines[i].substringBefore('#').trim()
+            if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+                if (interfaceStart == -1 && trimmed.equals("[Interface]", ignoreCase = true)) {
+                    interfaceStart = i
+                } else if (interfaceStart != -1) {
+                    interfaceEnd = i
+                    break
+                }
+            } else if (interfaceStart != -1) {
+                val eq = trimmed.indexOf('=')
+                if (eq > 0 && trimmed.substring(0, eq).trim().equals("mtu", ignoreCase = true)) {
+                    existingMtuIndex = i
+                }
+            }
+        }
+        if (interfaceStart == -1) return rawConfig
+        if (existingMtuIndex != -1) {
+            lines[existingMtuIndex] = "MTU = $validMtu"
+        } else {
+            val insertAt = if (interfaceEnd > interfaceStart + 1 && lines[interfaceEnd - 1].isBlank()) {
+                interfaceEnd - 1
+            } else {
+                interfaceEnd
+            }
+            lines.add(insertAt, "MTU = $validMtu")
+        }
+        return lines.joinToString("\n")
+    }
+
+    fun isValidWireGuardConfig(rawConfig: String): Boolean {
+        val hasInterface = rawConfig.lineSequence().any { it.trim().equals("[Interface]", ignoreCase = true) }
+        val hasPeer = rawConfig.lineSequence().any { it.trim().equals("[Peer]", ignoreCase = true) }
+        return hasInterface && hasPeer
+    }
+
+    fun parseGeoIpJson(body: String): PublicEndpoint? {
+        val ip = extractJsonString(body, "ip") ?: return null
+        val country = extractJsonString(body, "country").orEmpty()
+        return PublicEndpoint(ip = ip, country = country)
+    }
+
+    private fun extractJsonString(body: String, key: String): String? {
+        val regex = Regex(""""$key"\s*:\s*"([^"]+)"""")
+        return regex.find(body)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+    }
+
+    fun formatBytes(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        if (safe < 1024L) return "$safe B"
+        val kb = safe / 1024.0
+        if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
+        return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+    }
+}

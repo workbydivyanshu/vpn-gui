@@ -1,0 +1,148 @@
+package io.github.workbydivyanshu.vpngui.data
+
+import android.content.Context
+import io.github.workbydivyanshu.vpngui.domain.ProfileNaming
+import io.github.workbydivyanshu.vpngui.domain.VpnProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.util.UUID
+
+class ProfileStore(
+    context: Context,
+    private val crypto: KeystoreCrypto = KeystoreCrypto(),
+) {
+    private val dir = File(context.noBackupFilesDir, "profiles").apply { mkdirs() }
+    private val indexFile = File(dir, "index.json")
+
+    suspend fun list(): List<VpnProfile> = withContext(Dispatchers.IO) {
+        readIndex()
+    }
+
+    suspend fun importConfig(displayName: String, rawConfig: String): Result<VpnProfile> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(ProfileNaming.isValidWireGuardConfig(rawConfig)) {
+                    "Not a valid WireGuard config (needs [Interface] and [Peer] sections)"
+                }
+                val current = readIndex()
+                val baseId = ProfileNaming.stripConfExtension(displayName)
+                val existingTunnels = current.map { it.tunnelName }.toSet()
+                val tunnelName = ProfileNaming.sanitizeTunnelName(baseId, existingTunnels)
+                val summary = ProfileNaming.parseConfigSummary(rawConfig)
+                val storageId = UUID.randomUUID().toString()
+                val profile = VpnProfile(
+                    storageId = storageId,
+                    id = baseId,
+                    label = ProfileNaming.labelFor(baseId),
+                    country = ProfileNaming.countryFor(baseId),
+                    tunnelName = tunnelName,
+                    address = summary.address,
+                    dns = summary.dns,
+                    configMtu = summary.mtu,
+                    mtuOverride = null,
+                )
+                writeAtomic(blobFile(storageId), crypto.encrypt(rawConfig.toByteArray(StandardCharsets.UTF_8)))
+                writeIndex(current + profile)
+                profile
+            }
+        }
+
+    suspend fun readConfig(storageId: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = blobFile(storageId)
+            require(file.exists()) { "Profile config file missing" }
+            String(crypto.decrypt(file.readBytes()), StandardCharsets.UTF_8)
+        }
+    }
+
+    suspend fun updateProfile(
+        storageId: String,
+        newLabel: String,
+        newMtuOverride: Int?,
+    ): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanLabel = newLabel.trim()
+            require(cleanLabel.isNotEmpty()) { "Label cannot be empty" }
+            if (newMtuOverride != null) {
+                require(newMtuOverride in 576..9000) { "MTU must be between 576 and 9000" }
+            }
+            val updated = readIndex().map { profile ->
+                if (profile.storageId == storageId) {
+                    profile.copy(label = cleanLabel, mtuOverride = newMtuOverride)
+                } else {
+                    profile
+                }
+            }
+            writeIndex(updated)
+            updated
+        }
+    }
+
+    suspend fun delete(storageId: String): Result<List<VpnProfile>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val updated = readIndex().filterNot { it.storageId == storageId }
+            val file = blobFile(storageId)
+            if (file.exists()) file.delete()
+            writeIndex(updated)
+            updated
+        }
+    }
+
+    private fun blobFile(storageId: String): File = File(dir, "$storageId.wg")
+
+    private fun readIndex(): List<VpnProfile> {
+        if (!indexFile.exists()) return emptyList()
+        val array = JSONArray(indexFile.readText(StandardCharsets.UTF_8))
+        val out = ArrayList<VpnProfile>(array.length())
+        for (i in 0 until array.length()) {
+            val o = array.getJSONObject(i)
+            out.add(
+                VpnProfile(
+                    storageId = o.getString("storageId"),
+                    id = o.getString("id"),
+                    label = o.getString("label"),
+                    country = o.optString("country", ""),
+                    tunnelName = o.getString("tunnelName"),
+                    address = o.optString("address", ""),
+                    dns = o.optString("dns", ""),
+                    configMtu = if (o.isNull("configMtu")) null else o.optInt("configMtu"),
+                    mtuOverride = if (o.isNull("mtuOverride")) null else o.optInt("mtuOverride"),
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun writeIndex(profiles: List<VpnProfile>) {
+        val array = JSONArray()
+        for (p in profiles) {
+            array.put(
+                JSONObject().apply {
+                    put("storageId", p.storageId)
+                    put("id", p.id)
+                    put("label", p.label)
+                    put("country", p.country)
+                    put("tunnelName", p.tunnelName)
+                    put("address", p.address)
+                    put("dns", p.dns)
+                    put("configMtu", p.configMtu ?: JSONObject.NULL)
+                    put("mtuOverride", p.mtuOverride ?: JSONObject.NULL)
+                },
+            )
+        }
+        writeAtomic(indexFile, array.toString().toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun writeAtomic(target: File, bytes: ByteArray) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(target)) {
+            target.writeBytes(bytes)
+            tmp.delete()
+        }
+    }
+}
