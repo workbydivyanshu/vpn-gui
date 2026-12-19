@@ -100,7 +100,16 @@ A standalone Android companion app lives in [`android/`](android/) using
 Jetpack Compose + Material 3 and the official `com.wireguard.android:tunnel`
 backend (`GoBackend` over Android `VpnService`, no root required).
 
-- Same quiet graphite / signal-green UI and one-tunnel-at-a-time switching
+- Country-reactive atmospheric UI (smoothly shifts palette for CH, RO, DE,
+  NL, FR, SE, IS, GB, US, JP, SG) with before → after IP diff, DNS, tunnel IP,
+  MTU, live session timer, and RX/TX counters
+- Top DNS presets (Config default, Cloudflare, Quad9, AdGuard DNS, Mullvad DNS,
+  Google, plus validated custom IPv4/IPv6) globally or per profile
+- Always-on VPN & Kill switch integration (`GoBackend.setAlwaysOnCallback` +
+  live status + deep link to Android VPN settings)
+- Per-app split tunneling (exclude apps from VPN using `<queries>`
+  `MAIN`/`LAUNCHER`, zero `QUERY_ALL_PACKAGES` permission)
+- Quick Settings tile to toggle the last-used tunnel from the shade
 - Zero bundled configs and zero storage permissions — import provider `.conf`
   files via Android's document picker
 - Configs stored encrypted in device-only storage with Android Keystore
