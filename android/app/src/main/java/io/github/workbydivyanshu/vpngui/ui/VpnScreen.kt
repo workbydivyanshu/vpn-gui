@@ -43,6 +43,7 @@ fun VpnScreen(
     onImportClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onConnectClick: (VpnProfile) -> Unit,
+    onReconnectClick: () -> Unit,
     onDisconnectClick: () -> Unit,
     onEditClick: (VpnProfile) -> Unit,
     onDismissEditor: () -> Unit,
@@ -170,6 +171,12 @@ fun VpnScreen(
                                     message = msg,
                                     background = accentDeep,
                                     foreground = accent,
+                                    actionLabel = if (state.needsReconnect && state.activeProfile != null && !state.busy) {
+                                        "Reconnect"
+                                    } else {
+                                        null
+                                    },
+                                    onAction = onReconnectClick,
                                     onDismiss = onDismissBanner,
                                 )
                             }

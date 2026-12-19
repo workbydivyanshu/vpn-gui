@@ -15,6 +15,7 @@ data class VpnUiState(
     val baselineEndpoint: PublicEndpoint? = null,
     val error: String? = null,
     val statusNote: String? = null,
+    val needsReconnect: Boolean = false,
     val editingProfile: VpnProfile? = null,
     val globalDns: String? = null,
     val blockIpv6: Boolean = true,

@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
                     onImportClick = { importLauncher.launch(arrayOf("*/*")) },
                     onRefreshClick = viewModel::refresh,
                     onConnectClick = viewModel::requestConnect,
+                    onReconnectClick = viewModel::reconnectActive,
                     onDisconnectClick = viewModel::disconnect,
                     onEditClick = viewModel::openEditor,
                     onDismissEditor = viewModel::dismissEditor,

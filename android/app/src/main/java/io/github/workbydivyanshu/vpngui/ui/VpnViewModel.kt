@@ -140,6 +140,18 @@ class VpnViewModel(
         connectInternal(pending)
     }
 
+    fun reconnectActive() {
+        val active = _uiState.value.activeProfile ?: return
+        if (_uiState.value.busy) return
+        val permissionIntent = wireGuard.prepareIntent()
+        if (permissionIntent != null) {
+            pendingConnectId = active.storageId
+            _events.tryEmit(VpnUiEvent.RequestVpnPermission(permissionIntent))
+            return
+        }
+        connectInternal(active.storageId)
+    }
+
     private fun connectInternal(storageId: String) {
         val profile = _uiState.value.profiles.firstOrNull { it.storageId == storageId } ?: return
         viewModelScope.launch {
@@ -149,6 +161,7 @@ class VpnViewModel(
                     phase = ConnectionPhase.Connecting(storageId),
                     error = null,
                     statusNote = null,
+                    needsReconnect = false,
                 )
             }
             val rawConfig = store.readConfig(storageId).getOrElse { err ->
@@ -206,7 +219,13 @@ class VpnViewModel(
                 handleBackendState(active.storageId, newState)
             }.onSuccess {
                 connectedAtMillis = 0L
-                _uiState.update { it.copy(phase = ConnectionPhase.Idle, readout = null) }
+                _uiState.update {
+                    it.copy(
+                        phase = ConnectionPhase.Idle,
+                        readout = null,
+                        needsReconnect = false,
+                    )
+                }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -241,6 +260,7 @@ class VpnViewModel(
     }
 
     fun setBlockIpv6(enabled: Boolean) {
+        val changed = _uiState.value.blockIpv6 != enabled
         viewModelScope.launch {
             store.setBlockIpv6(enabled)
                 .onSuccess { settings ->
@@ -249,7 +269,8 @@ class VpnViewModel(
                     _uiState.update {
                         it.copy(
                             blockIpv6 = settings.blockIpv6,
-                            statusNote = if (connected) "$label — reconnect to apply" else label,
+                            statusNote = if (connected && changed) "$label — reconnect to apply" else label,
+                            needsReconnect = it.needsReconnect || (connected && changed),
                             error = null,
                         )
                     }
@@ -279,14 +300,16 @@ class VpnViewModel(
     }
 
     fun saveExcludedApps(packages: Set<String>) {
+        val changed = _uiState.value.excludedPackages != packages
         viewModelScope.launch {
             store.setExcludedPackages(packages)
                 .onSuccess { settings ->
                     val connected = _uiState.value.activeProfile != null
                     val count = settings.excludedPackages.size
                     val note = when {
+                        count == 0 && connected && changed -> "All apps use VPN — reconnect to apply"
                         count == 0 -> "All apps use the VPN"
-                        connected -> "$count excluded — reconnect to apply"
+                        connected && changed -> "$count excluded — reconnect to apply"
                         else -> "$count apps excluded from VPN"
                     }
                     _uiState.update {
@@ -294,6 +317,7 @@ class VpnViewModel(
                             excludedPackages = settings.excludedPackages,
                             showExcludedDialog = false,
                             statusNote = note,
+                            needsReconnect = it.needsReconnect || (connected && changed),
                             error = null,
                         )
                     }
@@ -305,6 +329,8 @@ class VpnViewModel(
     }
 
     fun saveGlobalDns(servers: String?) {
+        val normalizedNext = servers?.let(DnsPresets::normalizeDnsList)?.takeIf { it.isNotEmpty() }
+        val changed = _uiState.value.globalDns != normalizedNext
         viewModelScope.launch {
             store.setGlobalDns(servers)
                 .onSuccess { settings ->
@@ -314,7 +340,8 @@ class VpnViewModel(
                         it.copy(
                             globalDns = settings.globalDns,
                             showDnsDialog = false,
-                            statusNote = if (connected) "DNS set to $label — reconnect to apply" else "DNS set to $label",
+                            statusNote = if (connected && changed) "DNS set to $label — reconnect to apply" else "DNS set to $label",
+                            needsReconnect = it.needsReconnect || (connected && changed),
                             error = null,
                         )
                     }
@@ -337,6 +364,12 @@ class VpnViewModel(
             }
             value
         }
+        val prevProfile = _uiState.value.profiles.firstOrNull { it.storageId == storageId }
+        val normalizedDns = DnsPresets.normalizeDnsList(dnsText).takeIf { it.isNotEmpty() }
+        val networkChanged = prevProfile != null && (
+            prevProfile.mtuOverride != parsedMtu || prevProfile.dnsOverride != normalizedDns
+            )
+        val isActive = _uiState.value.activeProfile?.storageId == storageId
         viewModelScope.launch {
             store.updateProfile(storageId, label, parsedMtu, dnsText)
                 .onSuccess { updated ->
@@ -344,7 +377,12 @@ class VpnViewModel(
                         it.copy(
                             profiles = updated,
                             editingProfile = null,
-                            statusNote = "Profile updated",
+                            statusNote = if (isActive && networkChanged) {
+                                "Profile updated — reconnect to apply"
+                            } else {
+                                "Profile updated"
+                            },
+                            needsReconnect = it.needsReconnect || (isActive && networkChanged),
                             error = null,
                         )
                     }

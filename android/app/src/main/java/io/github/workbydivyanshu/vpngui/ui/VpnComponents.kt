@@ -234,6 +234,8 @@ internal fun BannerCard(
     message: String,
     background: Color,
     foreground: Color,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     Surface(
@@ -244,7 +246,7 @@ internal fun BannerCard(
             .clickable(onClick = onDismiss),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = VpnSpacing.Lg, vertical = VpnSpacing.Md),
+            modifier = Modifier.padding(horizontal = VpnSpacing.Lg, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -255,11 +257,25 @@ internal fun BannerCard(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(VpnSpacing.Sm))
-            Text(
-                text = "Dismiss",
-                style = MaterialTheme.typography.labelSmall,
-                color = foreground.copy(alpha = 0.8f),
-            )
+            if (actionLabel != null && onAction != null) {
+                Button(
+                    onClick = onAction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VpnColors.Text,
+                        contentColor = VpnColors.Bg,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(actionLabel, style = MaterialTheme.typography.labelSmall)
+                }
+            } else {
+                Text(
+                    text = "Dismiss",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = foreground.copy(alpha = 0.8f),
+                )
+            }
         }
     }
 }
