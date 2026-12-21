@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(country_for("wgch9"), "Switzerland");
         assert_eq!(label_for("wgch9"), "Switzerland 9");
         assert_eq!(country_code_for("", "wgch9"), "CH");
-        assert_eq!(label_for("wg-RO-FREE-30"), "Romania 30");
+        assert_eq!(label_for("wg-de-free-9"), "Germany 9");
         assert_eq!(country_code_for("United Kingdom", "x"), "GB");
     }
 
