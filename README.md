@@ -14,8 +14,14 @@ keys, or endpoints are ever shipped in this repository.
 ## Desktop app (Linux)
 
 - Discovers every WireGuard connection NetworkManager knows about
-- Connected / Not connected header with live status dot
-- Mono readout strip while connected: tunnel IP, DNS, public IP + country
+- Orbital Power Orb hero: concentric radar rings, sweeping connect arc,
+  country-reactive crimson/cobalt/amber palettes, one-tap connect/disconnect
+- Locations grouped by country with accordion server rows, search filter,
+  `Connect fastest`, and live endpoint Ping (ICMP with TCP fallback)
+- Live telemetry while connected: before → after public IPv4 diff, tunnel IP,
+  DNS, MTU, session timer, RX/TX counters, handshake age
+- Built-in privacy leak check (IPv4 exit, IPv6 egress, tunnel DNS, default
+  routes for WebRTC/STUN) from the Privacy tile
 - One-click Connect / Switch / Disconnect (previous tunnel goes down first)
 - Generic country labels for country-prefixed ids (e.g. `de7` → `Germany 7`)
 - Escalates through `pkexec` only if a direct `nmcli` call is refused
